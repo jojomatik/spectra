@@ -6,10 +6,16 @@ on:
     types:
       - published
 
+permissions:
+  contents: read
+
 jobs:
   yarn_build:
-    name: Build
+    name: Build and test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -17,65 +23,112 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - name: Cache node modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        env:
-          cache-name: cache-node-modules-v2
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('yarn.lock') }}
-      - name: Install dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: node scripts/check-release-notes.mjs
+      - run: node scripts/check-migrations.mjs
       - name: Build
+        env:
+          GIT_SHA: ${{ github.sha }}
+          GIT_REF: ${{ github.ref }}
         run: yarn build
-      - name: Lint
-        run: yarn lint
+      - run: yarn lint
+      - run: yarn playwright install --with-deps chromium
+      - run: yarn test:capture-package
+      - name: Test with coverage
+        env:
+          PGLITE_DATA_DIR: ":memory:"
+        run: yarn test:coverage
+      - name: Upload coverage
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/lcov.info
+          use_oidc: true
+          fail_ci_if_error: false
+
+  image:
+    name: Build, test and optionally publish image
+    needs: yarn_build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        env:
+          GIT_SHA: ${{ github.sha }}
+          GIT_REF: ${{ github.ref }}
+        run: docker build --build-arg "GIT_SHA=$GIT_SHA" --build-arg "GIT_REF=$GIT_REF" -t spectra:ci .
+      - run: bash scripts/smoke-image.sh spectra:ci
+      - name: Publish image to Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$DOCKER_USERNAME" || -z "$DOCKER_TOKEN" ]]; then
+            echo "Docker Hub credentials are not configured; image publication skipped."
+            exit 0
+          fi
+          image="docker.io/${GITHUB_REPOSITORY,,}"
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            tag="${tag#v}"
+            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid release tag"; exit 1; }
+          fi
+          printf '%s' "$DOCKER_TOKEN" | docker login --username "$DOCKER_USERNAME" --password-stdin
+          docker tag spectra:ci "$image:$tag"
+          docker tag spectra:ci "$image:sha-${GITHUB_SHA:0:12}"
+          docker push "$image:$tag"
+          docker push "$image:sha-${GITHUB_SHA:0:12}"
+          docker logout
+
+  release_credentials:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.check.outputs.release }}
+      sync: ${{ steps.check.outputs.sync }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] && echo "sync=true" >> "$GITHUB_OUTPUT"
+          [[ -n "$GH_TOKEN" && -n "$BOT_TOKEN" ]] && echo "release=true" >> "$GITHUB_OUTPUT"
+          exit 0
 
   semantic-release:
-    if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' }}
+    if: ${{ github.event_name == 'push' && needs.release_credentials.outputs.release == 'true' }}
     name: Create a semantic release
     runs-on: ubuntu-latest
-    needs:
-      - yarn_build
+    needs: [yarn_build, image, release_credentials]
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           token: ${{ secrets.GH_TOKEN }}
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - name: Cache node modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        env:
-          cache-name: cache-node-modules-v2
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('yarn.lock') }}
-      - name: Install dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
+      - run: yarn install --frozen-lockfile --non-interactive
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
-          GIT_AUTHOR_NAME: ${{ secrets.BUMP_GIT_NAME }}
-          GIT_AUTHOR_EMAIL: ${{ secrets.BUMP_GIT_EMAIL }}
-          GIT_COMMITTER_NAME: ${{ secrets.BUMP_GIT_NAME }}
-          GIT_COMMITTER_EMAIL: ${{ secrets.BUMP_GIT_EMAIL }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
         run: yarn semantic-release
+
   sync_main_to_beta:
-    if: ${{ github.ref == 'refs/heads/main' }}
-    name: Sync branch `main` to `beta` (fast-forward enabled)
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release_credentials.outputs.sync == 'true' && needs.semantic-release.result == 'success' }}
+    name: Sync main to beta
     runs-on: ubuntu-latest
-    needs:
-      - semantic-release
+    needs: [semantic-release, release_credentials]
     steps:
-      - name: Keep `beta` up to date with `main` (fast-forward enabled)
-        uses: jojomatik/sync-branch@018da752bea04f9bd75647bc0728c734c578b1e2 # v2.0.6
+      - uses: jojomatik/sync-branch@018da752bea04f9bd75647bc0728c734c578b1e2 # v2.0.6
         with:
-          git_committer_name: ${{ secrets.BUMP_GIT_NAME }}
-          git_committer_email: ${{ secrets.BUMP_GIT_EMAIL }}
+          git_committer_name: github-actions[bot]
+          git_committer_email: 41898282+github-actions[bot]@users.noreply.github.com
           github_token: ${{ secrets.GH_TOKEN }}

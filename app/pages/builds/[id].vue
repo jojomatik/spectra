@@ -1,27 +1,31 @@
 <template>
-  <AppShell title="Build review">
+  <AppShell :title="$t('ui.buildReview')">
     <NuxtLink :to="localePath('/')" class="link small"
-      >← Back to overview</NuxtLink
+      >← {{ $t("ui.backOverview") }}</NuxtLink
     >
-    <div
+    <v-alert
       v-if="error"
+      type="error"
+      variant="tonal"
       class="error-message"
       role="alert"
       style="margin-top: 20px"
     >
-      Could not load this build. Please try again.
-    </div>
+      {{ $t("ui.buildError") }}
+    </v-alert>
     <template v-else-if="build">
       <div class="page-heading" style="margin-top: 20px">
         <div>
-          <div class="eyebrow">Build review</div>
+          <div class="eyebrow">{{ $t("ui.buildReview") }}</div>
           <h1 style="margin-top: 8px">
-            {{ build.repository || "Build" }}
-            <span
+            {{ build.repository || $t("ui.build") }}
+            <v-chip
+              size="small"
+              variant="flat"
               class="status"
               :class="build.status"
               style="vertical-align: middle; letter-spacing: 0"
-              >{{ build.status }}</span
+              >{{ $t(`status.${build.status}`) }}</v-chip
             >
           </h1>
           <p class="subtitle">
@@ -32,41 +36,52 @@
           </p>
         </div>
         <div class="review-actions">
-          <button
+          <v-btn
+            variant="text"
             class="button-danger"
             :disabled="
               busy || build.status === 'rejected' || build.status === 'approved'
             "
             @click="reviewBuild('reject')"
           >
-            Reject build
-          </button>
-          <button
+            {{ $t("ui.rejectBuild") }}
+          </v-btn>
+          <v-btn
+            variant="text"
             class="button-primary"
             :disabled="busy || build.status === 'approved'"
             @click="reviewBuild('approve')"
           >
-            ✓ Approve build
-          </button>
+            ✓ {{ $t("ui.approveBuild") }}
+          </v-btn>
         </div>
       </div>
-      <div v-if="actionError" class="error-message" role="alert">
+      <v-alert
+        v-if="actionError"
+        type="error"
+        variant="tonal"
+        class="error-message"
+        role="alert"
+      >
         {{ actionError }}
-      </div>
+      </v-alert>
       <div class="review-layout">
-        <div class="panel screenshot-list">
+        <v-card variant="outlined" class="panel screenshot-list">
           <div class="panel-heading">
             <div>
-              <h2>Screenshots</h2>
-              <p class="subtitle">{{ screenshots.length }} captured</p>
+              <h2>{{ $t("ui.screenshots") }}</h2>
+              <p class="subtitle">
+                {{ $t("ui.captured", { count: screenshots.length }) }}
+              </p>
             </div>
           </div>
           <div v-if="!screenshots.length" class="empty">
-            No screenshots in this build.
+            {{ $t("ui.noScreenshots") }}
           </div>
-          <button
+          <v-btn
             v-for="shot in screenshots"
             :key="shot.id"
+            variant="text"
             class="screenshot-item"
             :class="{ active: selectedId === shot.id }"
             @click="selectShot(shot.id)"
@@ -76,38 +91,59 @@
               ><strong>{{ shot.name }}</strong
               ><span class="small muted"
                 >{{ shot.width }} × {{ shot.height }} ·
-                {{ shot.diffPixels }} changed pixels ({{
-                  formatPercentage(shot.diffPercentage)
-                }})</span
+                {{
+                  $t("ui.changedPixels", {
+                    count: shot.diffPixels,
+                    percentage: formatPercentage(shot.diffPercentage),
+                  })
+                }}</span
               ></span
-            ><span class="status" :class="shot.status">{{ shot.status }}</span>
-          </button>
-        </div>
-        <div class="panel review-panel">
+            ><v-chip
+              size="small"
+              variant="flat"
+              class="status"
+              :class="shot.status"
+              >{{ $t(`status.${shot.status}`) }}</v-chip
+            >
+          </v-btn>
+        </v-card>
+        <v-card variant="outlined" class="panel review-panel">
           <template v-if="selected">
             <div class="review-heading">
               <div>
                 <h2>{{ selected.name }}</h2>
                 <p class="subtitle">
                   {{ selected.width }} × {{ selected.height }} ·
-                  {{ selected.diffPixels }} changed pixels ({{
-                    formatPercentage(selected.diffPercentage)
-                  }})
+                  {{
+                    $t("ui.changedPixels", {
+                      count: selected.diffPixels,
+                      percentage: formatPercentage(selected.diffPercentage),
+                    })
+                  }}
                 </p>
               </div>
-              <span class="status" :class="selected.status">{{
-                selected.status
-              }}</span>
+              <v-chip
+                size="small"
+                variant="flat"
+                class="status"
+                :class="selected.status"
+                >{{ $t(`status.${selected.status}`) }}</v-chip
+              >
             </div>
             <div class="shot-review">
               <span class="small muted"
-                >Review:
-                <span class="status" :class="selected.reviewStatus">{{
-                  selected.reviewStatus
-                }}</span></span
+                >{{ $t("ui.review") }}:
+                <v-chip
+                  size="small"
+                  variant="flat"
+                  class="status"
+                  :class="selected.reviewStatus"
+                  >{{ $t(`status.${selected.reviewStatus}`) }}</v-chip
+                ></span
               >
               <div class="review-actions">
-                <button
+                <v-btn
+                  variant="text"
                   class="button-danger"
                   :disabled="
                     busy ||
@@ -116,41 +152,41 @@
                   "
                   @click="reviewScreenshot('reject')"
                 >
-                  Reject
-                </button>
-                <button
+                  {{ $t("ui.reject") }}
+                </v-btn>
+                <v-btn
+                  variant="text"
                   class="button-secondary"
                   :disabled="busy || selected.reviewStatus === 'approved'"
                   @click="reviewScreenshot('approve')"
                 >
-                  Approve
-                </button>
+                  {{ $t("ui.approve") }}
+                </v-btn>
               </div>
             </div>
             <div class="toolbar">
-              <div class="tabs" role="tablist" aria-label="Comparison view">
-                <button
-                  v-for="tab in tabs"
-                  :key="tab.value"
-                  role="tab"
-                  :aria-selected="mode === tab.value"
-                  :class="{ active: mode === tab.value }"
-                  @click="mode = tab.value"
-                >
-                  {{ tab.label }}
-                </button>
-              </div>
-              <label v-if="mode === 'overlay'" class="opacity-control"
-                >Opacity
-                <input
-                  v-model.number="opacity"
-                  type="range"
-                  min="0"
-                  max="100"
-                  aria-label="Overlay opacity"
-                />
-                {{ opacity }}%</label
+              <CPrimaryTabs
+                v-model="mode"
+                class="comparison-tabs"
+                align-tabs="start"
+                :show-arrows="false"
+                :aria-label="$t('ui.comparisonView')"
               >
+                <v-tab v-for="tab in tabs" :key="tab.value" :value="tab.value">
+                  {{ tab.label }}
+                </v-tab>
+              </CPrimaryTabs>
+              <div v-if="mode === 'overlay'" class="opacity-control">
+                {{ $t("ui.opacity") }}
+                <v-slider
+                  v-model="opacity"
+                  :min="0"
+                  :max="100"
+                  hide-details
+                  :aria-label="$t('ui.overlayOpacity')"
+                />
+                {{ opacity }}%
+              </div>
             </div>
             <div v-if="mode === 'overlay'" class="image-area">
               <div
@@ -159,18 +195,28 @@
                 "
                 class="image-message"
               >
-                Both before and after images are needed for an overlay.
+                {{ $t("ui.overlayUnavailable") }}
               </div>
               <div v-else class="overlay-images">
                 <img
                   :src="imageUrl(selected.id, 'baseline')"
-                  :alt="`${selected.name} baseline`"
+                  :alt="
+                    $t('ui.imageAlt', {
+                      name: selected.name,
+                      view: $t('ui.before'),
+                    })
+                  "
                   @error="imageError = true"
                 /><img
                   class="overlay-image"
                   :style="{ opacity: opacity / 100 }"
                   :src="imageUrl(selected.id, 'current')"
-                  :alt="`${selected.name} current overlay`"
+                  :alt="
+                    $t('ui.imageAlt', {
+                      name: selected.name,
+                      view: $t('ui.overlay'),
+                    })
+                  "
                   @error="imageError = true"
                 />
               </div>
@@ -180,28 +226,39 @@
                 v-if="mode === 'baseline' && selected.status === 'added'"
                 class="image-message"
               >
-                No baseline is available for this new screenshot.
+                {{ $t("ui.baselineUnavailable") }}
               </div>
               <div
                 v-else-if="mode === 'current' && selected.status === 'removed'"
                 class="image-message"
               >
-                This screenshot was removed from the current build.
+                {{ $t("ui.currentUnavailable") }}
               </div>
               <img
                 v-else
                 :key="`${selected.id}-${mode}-${imageVersion}`"
                 :src="imageUrl(selected.id, mode)"
-                :alt="`${selected.name} ${mode}`"
+                :alt="
+                  $t('ui.imageAlt', {
+                    name: selected.name,
+                    view: $t(
+                      mode === 'baseline'
+                        ? 'ui.before'
+                        : mode === 'current'
+                          ? 'ui.after'
+                          : 'ui.diff',
+                    ),
+                  })
+                "
                 @error="imageError = true"
               />
             </div>
             <div v-if="imageError" class="image-message" role="alert">
-              This image is unavailable.
+              {{ $t("ui.imageUnavailable") }}
             </div>
           </template>
-          <div v-else class="empty">Select a screenshot to review it.</div>
-        </div>
+          <div v-else class="empty">{{ $t("ui.selectScreenshot") }}</div>
+        </v-card>
       </div>
     </template>
   </AppShell>
@@ -209,7 +266,8 @@
 
 <script setup lang="ts">
 import type { Build, Screenshot } from "~/lib/auth";
-useHead({ title: "Build review" });
+const { t } = useI18n();
+useHead({ title: () => t("ui.buildReview") });
 const route = useRoute();
 const localePath = useLocalePath();
 const id = computed(() => String(route.params.id));
@@ -224,12 +282,15 @@ const selected = computed(() =>
   screenshots.value.find((shot) => shot.id === selectedId.value),
 );
 const mode = ref<"baseline" | "current" | "diff" | "overlay">("current");
-const tabs = [
-  { value: "baseline", label: "Before" },
-  { value: "current", label: "After" },
-  { value: "diff", label: "Diff" },
-  { value: "overlay", label: "Overlay" },
-] as const;
+const tabs = computed(
+  () =>
+    [
+      { value: "baseline", label: t("ui.before") },
+      { value: "current", label: t("ui.after") },
+      { value: "diff", label: t("ui.diff") },
+      { value: "overlay", label: t("ui.overlay") },
+    ] as const,
+);
 const opacity = ref(50);
 const busy = ref(false);
 const actionError = ref("");
@@ -255,9 +316,7 @@ function imageUrl(shotId: string, kind: "baseline" | "current" | "diff") {
 }
 async function reviewBuild(action: "approve" | "reject") {
   const prompt =
-    action === "approve"
-      ? "Approve this build and accept its screenshots as the new baseline?"
-      : "Reject this build?";
+    action === "approve" ? t("ui.confirmApprove") : t("ui.confirmReject");
   if (!confirm(prompt)) return;
   busy.value = true;
   actionError.value = "";
@@ -271,8 +330,12 @@ async function reviewBuild(action: "approve" | "reject") {
     const status = (error as { statusCode?: number }).statusCode;
     actionError.value =
       status === 409
-        ? "The baseline has changed since this build was created. Run a new build before approving."
-        : `Could not ${action} this build. Please try again.`;
+        ? t("ui.baselineApproveError")
+        : t(
+            action === "approve"
+              ? "ui.approveBuildError"
+              : "ui.rejectBuildError",
+          );
   } finally {
     busy.value = false;
   }
@@ -292,8 +355,10 @@ async function reviewScreenshot(action: "approve" | "reject") {
     const status = (error as { statusCode?: number }).statusCode;
     actionError.value =
       status === 409
-        ? "The baseline has changed since this build was created. Run a new build before reviewing."
-        : `Could not ${action} this screenshot. Please try again.`;
+        ? t("ui.baselineReviewError")
+        : t(
+            action === "approve" ? "ui.approveShotError" : "ui.rejectShotError",
+          );
   } finally {
     busy.value = false;
   }
@@ -371,20 +436,9 @@ async function reviewScreenshot(action: "approve" | "reject") {
   border-bottom: 1px solid #f0f0f5;
   padding: 0 20px;
 }
-.tabs {
-  display: flex;
-  gap: 6px;
-}
-.tabs button {
-  padding: 15px 11px 13px;
-  color: #9899ac;
-  font-size: 12px;
-  font-weight: 700;
-  border-bottom: 2px solid transparent;
-}
-.tabs button.active {
-  color: #7658df;
-  border-color: #7658df;
+.comparison-tabs {
+  flex: 1 1 260px;
+  min-width: 0;
 }
 .opacity-control {
   display: flex;
@@ -393,9 +447,8 @@ async function reviewScreenshot(action: "approve" | "reject") {
   color: #88899c;
   font-size: 12px;
 }
-.opacity-control input {
+.opacity-control .v-slider {
   width: 90px;
-  accent-color: #7658df;
 }
 .image-area {
   min-height: 340px;

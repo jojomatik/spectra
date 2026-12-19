@@ -50,4 +50,4 @@ jobs:
           SPECTRA_CAPTURE_USERNAME: ci
           SPECTRA_CAPTURE_PASSWORD: ci-only-password-not-for-production
           GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: yarn tsx capture/cli.ts
+        run: ./node_modules/.bin/spectra-capture

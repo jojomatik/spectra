@@ -5,7 +5,9 @@
     "build": "nuxi build",
     "start": "node .output/server/index.mjs",
     "lint": "eslint . --max-warnings 0",
-    "test": "node --import tsx --test capture/*.test.ts server/database/*.test.ts server/tests/core.test.ts server/github/*.test.ts",
+    "test": "node --import tsx --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts",
+    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts",
+    "test:capture-package": "node capture/package.integration.mjs",
     "semantic-release": "semantic-release",
     "storybook": "storybook dev -p 6006",
     "build-storybook": "storybook build"
@@ -24,6 +26,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@jojomatik/spectra-capture": "file:./capture",
     "@types/pngjs": "6.0.5",
     "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",

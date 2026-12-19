@@ -1,44 +1,59 @@
 <template>
-  <div class="panel access-panel">
+  <v-card variant="outlined" class="panel access-panel">
     <div class="panel-heading">
       <div>
-        <h2>Workspace access</h2>
-        <p class="subtitle">Create accounts and assign project access.</p>
+        <h2>{{ $t("ui.access") }}</h2>
+        <p class="subtitle">{{ $t("ui.accessDesc") }}</p>
       </div>
-      <button
+      <v-btn
+        variant="text"
         class="button-secondary"
         :disabled="creating || saving || loadingUsers || loadingMembers"
         @click="toggle"
       >
-        {{ open ? "Close" : "Manage access" }}
-      </button>
+        {{ open ? $t("ui.close") : $t("ui.manageAccess") }}
+      </v-btn>
     </div>
     <div v-if="open" class="access-content">
       <form @submit.prevent="createUser">
-        <h3>Create user</h3>
-        <div v-if="createError" class="error-message" role="alert">
+        <h3>{{ $t("ui.createUser") }}</h3>
+        <v-alert
+          v-if="createError"
+          type="error"
+          variant="tonal"
+          class="error-message"
+          role="alert"
+        >
           {{ createError }}
-        </div>
-        <p v-if="created" class="small" role="status">User created.</p>
+        </v-alert>
+        <p v-if="created" class="small" role="status">
+          {{ $t("ui.userCreated") }}
+        </p>
         <div class="field">
-          <label for="new-username" class="form-label">Username</label>
-          <input
+          <label for="new-username" class="form-label">{{
+            $t("ui.username")
+          }}</label>
+          <v-text-field
             id="new-username"
             v-model="username"
-            class="text-input"
+            variant="outlined"
+            density="compact"
+            hide-details
             autocomplete="off"
             maxlength="200"
             required
           />
         </div>
         <div class="field">
-          <label for="new-password" class="form-label"
-            >Password (at least 12 characters)</label
-          >
-          <input
+          <label for="new-password" class="form-label">{{
+            $t("ui.passwordLength")
+          }}</label>
+          <v-text-field
             id="new-password"
             v-model="password"
-            class="text-input"
+            variant="outlined"
+            density="compact"
+            hide-details
             type="password"
             autocomplete="new-password"
             minlength="12"
@@ -47,40 +62,83 @@
           />
         </div>
         <div class="field">
-          <label for="new-role" class="form-label">Role</label>
-          <select id="new-role" v-model="role" class="text-input">
-            <option value="user">User</option>
-            <option value="admin">Administrator</option>
-          </select>
+          <label for="new-role" class="form-label">{{ $t("ui.role") }}</label>
+          <v-select
+            id="new-role"
+            v-model="role"
+            variant="outlined"
+            density="compact"
+            hide-details
+            :open-text="$t('ui.open')"
+            :close-text="$t('ui.close')"
+            :no-data-text="$t('ui.noData')"
+            :items="[
+              { title: $t('ui.user'), value: 'user' },
+              { title: $t('ui.admin'), value: 'admin' },
+            ]"
+          />
         </div>
-        <button
+        <v-btn
+          variant="text"
+          type="submit"
           class="button-primary"
           :disabled="creating || loadingUsers || !username.trim()"
         >
-          {{ creating ? "Creating..." : "Create user" }}
-        </button>
+          {{ creating ? $t("ui.creating") : $t("ui.createUser") }}
+        </v-btn>
       </form>
       <div class="membership">
-        <h3>Project members</h3>
+        <h3>{{ $t("ui.projectMembers") }}</h3>
         <p class="subtitle">
-          Administrators can access all projects. Select users who can access
-          this project.
+          {{ $t("ui.membersDesc") }}
         </p>
-        <div v-if="usersError" class="error-message" role="alert">
-          Could not load users.
-          <button class="link" @click="loadUsers">Try again</button>
-        </div>
-        <p v-if="loadingUsers" class="small muted">Loading users...</p>
-        <div v-if="membershipError" class="error-message" role="alert">
+        <v-alert
+          v-if="usersError"
+          type="error"
+          variant="tonal"
+          class="error-message"
+          role="alert"
+        >
+          {{ $t("ui.loadUsersError") }}
+          <v-btn variant="text" class="link" @click="loadUsers">{{
+            $t("ui.retry")
+          }}</v-btn>
+        </v-alert>
+        <p v-if="loadingUsers" class="small muted">
+          {{ $t("ui.loadingUsers") }}
+        </p>
+        <v-alert
+          v-if="membershipError"
+          type="error"
+          variant="tonal"
+          class="error-message"
+          role="alert"
+        >
           {{ membershipError }}
-        </div>
-        <p v-if="saved" class="small" role="status">Project members saved.</p>
+        </v-alert>
+        <p v-if="saved" class="small" role="status">
+          {{ $t("ui.membersSaved") }}
+        </p>
         <div class="field">
-          <label for="member-project" class="form-label">Project</label>
-          <select
+          <label for="member-project" class="form-label">{{
+            $t("ui.project")
+          }}</label>
+          <v-select
             id="member-project"
             v-model="projectId"
-            class="text-input"
+            variant="outlined"
+            density="compact"
+            hide-details
+            :open-text="$t('ui.open')"
+            :close-text="$t('ui.close')"
+            :no-data-text="$t('ui.noData')"
+            :items="[
+              { title: $t('ui.selectProjectOption'), value: '' },
+              ...projects.map((project) => ({
+                title: project.name,
+                value: project.id,
+              })),
+            ]"
             :disabled="
               projectsError ||
               !projects.length ||
@@ -89,60 +147,54 @@
               loadingUsers ||
               usersError
             "
-            @change="loadMembers"
-          >
-            <option value="">Select a project</option>
-            <option
-              v-for="project in projects"
-              :key="project.id"
-              :value="project.id"
-            >
-              {{ project.name }}
-            </option>
-          </select>
+            @update:model-value="loadMembers"
+          />
         </div>
         <p v-if="projectsError" class="small muted">
-          Projects could not be loaded.
+          {{ $t("ui.projectsLoadFailed") }}
         </p>
         <p v-else-if="!projects.length" class="small muted">
-          Create a project before assigning members.
+          {{ $t("ui.createBeforeMembers") }}
         </p>
-        <div v-if="loadingMembers" class="small muted">Loading members...</div>
+        <div v-if="loadingMembers" class="small muted">
+          {{ $t("ui.loadingMembers") }}
+        </div>
         <template v-else-if="membersLoaded && !usersError && !loadingUsers">
           <div v-if="!regularUsers.length" class="small muted">
-            No users available to assign.
+            {{ $t("ui.noUsers") }}
           </div>
           <div
             v-for="account in regularUsers"
             :key="account.id"
             class="member-row"
           >
-            <label>
-              <input
-                v-model="selectedIds"
-                type="checkbox"
-                :value="account.id"
-                :disabled="saving"
-                @change="saved = false"
-              />
-              {{ account.username }}
-            </label>
+            <v-checkbox
+              v-model="selectedIds"
+              :label="account.username"
+              :value="account.id"
+              :disabled="saving"
+              density="compact"
+              hide-details
+              @update:model-value="saved = false"
+            />
           </div>
-          <button
+          <v-btn
+            variant="text"
             class="button-primary"
             :disabled="saving"
             @click="saveMembers"
           >
-            {{ saving ? "Saving..." : "Save members" }}
-          </button>
+            {{ saving ? $t("ui.saving") : $t("ui.saveMembers") }}
+          </v-btn>
         </template>
       </div>
     </div>
-  </div>
+  </v-card>
 </template>
 
 <script setup lang="ts">
 import type { Project } from "~/lib/auth";
+const { t } = useI18n();
 
 interface Account {
   id: string;
@@ -222,8 +274,7 @@ async function createUser() {
     created.value = true;
     await loadUsers();
   } catch {
-    createError.value =
-      "Could not create user. Check the username and password and try again.";
+    createError.value = t("ui.createUserError");
   } finally {
     password.value = "";
     creating.value = false;
@@ -246,8 +297,7 @@ async function loadMembers() {
     membersLoaded.value = true;
   } catch {
     if (projectId.value === id)
-      membershipError.value =
-        "Could not load project members. Select the project again to retry.";
+      membershipError.value = t("ui.membersLoadError");
   } finally {
     if (projectId.value === id) loadingMembers.value = false;
   }
@@ -266,7 +316,7 @@ async function saveMembers() {
     );
     saved.value = true;
   } catch {
-    membershipError.value = "Could not save project members. Please try again.";
+    membershipError.value = t("ui.membersSaveError");
   } finally {
     saving.value = false;
   }

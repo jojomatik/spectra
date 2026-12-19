@@ -1,88 +1,115 @@
 <template>
-  <AppShell title="Projects">
+  <AppShell :title="$t('ui.projects')">
     <div class="page-heading">
       <div>
-        <div class="eyebrow">Your workspace</div>
-        <h1 style="margin-top: 8px">Projects</h1>
-        <p class="subtitle">All your visual testing projects in one place.</p>
+        <div class="eyebrow">{{ $t("ui.yourWorkspace") }}</div>
+        <h1 style="margin-top: 8px">{{ $t("ui.projects") }}</h1>
+        <p class="subtitle">{{ $t("ui.projectsDesc") }}</p>
       </div>
-      <button
+      <v-btn
         v-if="isAdmin"
+        variant="text"
         class="button-primary"
         @click="showForm = !showForm"
       >
-        ＋ New project
-      </button>
+        ＋ {{ $t("ui.newProject") }}
+      </v-btn>
     </div>
-    <div v-if="error || actionError" class="error-message" role="alert">
-      {{ actionError || "Could not load projects. Please try again." }}
-    </div>
-    <form
+    <v-alert
+      v-if="error || actionError"
+      type="error"
+      variant="tonal"
+      class="error-message"
+      role="alert"
+    >
+      {{ actionError || $t("ui.loadProjectsError") }}
+    </v-alert>
+    <v-card
       v-if="isAdmin && showForm"
+      tag="form"
+      variant="outlined"
       class="panel create-form"
       @submit.prevent="createProject"
     >
-      <h2>Create a project</h2>
-      <p class="subtitle">Give your project a name to get started.</p>
+      <h2>{{ $t("ui.createProjectTitle") }}</h2>
+      <p class="subtitle">{{ $t("ui.createProjectDesc") }}</p>
       <div class="field" style="margin-top: 20px">
-        <label for="project-name" class="form-label">Project name</label
-        ><input
+        <label for="project-name" class="form-label">{{
+          $t("ui.projectName")
+        }}</label><v-text-field
           id="project-name"
           v-model="name"
-          class="text-input"
+          variant="outlined"
+          density="compact"
+          hide-details
           required
           maxlength="200"
-          placeholder="e.g. Website"
+          :placeholder="$t('ui.projectPlaceholder')"
         />
       </div>
       <div style="display: flex; gap: 10px">
-        <button class="button-primary" :disabled="busy || !name.trim()">
-          Create project</button
-        ><button
+        <v-btn
+          variant="text"
+          type="submit"
+          class="button-primary"
+          :disabled="busy || !name.trim()"
+        >
+          {{ $t("ui.createProject") }}</v-btn><v-btn
+          variant="text"
           type="button"
           class="button-secondary"
           @click="showForm = false"
         >
-          Cancel
-        </button>
+          {{ $t("ui.cancel") }}
+        </v-btn>
       </div>
-    </form>
-    <div v-if="isAdmin && newToken" class="panel token-panel" role="status">
-      <h2>Your project token</h2>
-      <p class="subtitle">Copy this token now. It will not be shown again.</p>
-      <code class="token">{{ newToken }}</code><button
+    </v-card>
+    <v-card
+      v-if="isAdmin && newToken"
+      variant="outlined"
+      class="panel token-panel"
+      role="status"
+    >
+      <h2>{{ $t("ui.projectToken") }}</h2>
+      <p class="subtitle">{{ $t("ui.tokenWarning") }}</p>
+      <code class="token">{{ newToken }}</code><v-btn
+        variant="text"
         class="button-secondary"
         @click="copyToken"
       >
-        Copy token</button
-      ><span v-if="copied" class="small muted"> Copied</span
-      ><button
+        {{ $t("ui.copyToken") }}</v-btn
+      ><span v-if="copied" class="small muted"> {{ $t("ui.copied") }}</span
+      ><v-btn
+        variant="text"
         class="button-secondary"
         style="margin-left: 8px"
         @click="newToken = ''"
       >
-        Dismiss
-      </button>
-    </div>
+        {{ $t("ui.dismiss") }}
+      </v-btn>
+    </v-card>
     <div class="section-title">
       <div>
-        <h2>{{ isAdmin ? "All projects" : "Your projects" }}</h2>
-        <p class="subtitle">Select a project to see its builds.</p>
+        <h2>{{ isAdmin ? $t("ui.allProjects") : $t("ui.yourProjects") }}</h2>
+        <p class="subtitle">{{ $t("ui.selectProject") }}</p>
       </div>
-      <span class="small muted">{{ projects.length }} projects</span>
+      <span class="small muted">{{
+        $t("ui.projectCount", { count: projects.length })
+      }}</span>
     </div>
-    <div v-if="!error && !projects.length" class="panel empty">
-      {{
-        isAdmin
-          ? "No projects yet. Create one to get started."
-          : "No projects are available to you yet."
-      }}
-    </div>
+    <v-card
+      v-if="!error && !projects.length"
+      variant="outlined"
+      class="panel empty"
+    >
+      {{ isAdmin ? $t("ui.noProjectsAdmin") : $t("ui.noProjectsUser") }}
+    </v-card>
     <div v-else class="project-grid">
-      <NuxtLink
+      <v-card
         v-for="project in projects"
         :key="project.id"
         :to="localePath(`/projects/${project.id}`)"
+        variant="outlined"
         class="panel project-card"
       >
         <div class="project-top">
@@ -90,17 +117,22 @@
         </div>
         <h3>{{ project.name }}</h3>
         <p class="small muted" style="margin-top: 7px">
-          Created {{ project.createdAt?.slice(0, 10) || "—" }}
+          {{
+            $t("ui.created", { date: project.createdAt?.slice(0, 10) || "—" })
+          }}
         </p>
-        <div class="project-footer">View project <span>→</span></div>
-      </NuxtLink>
+        <div class="project-footer">
+          {{ $t("ui.viewProject") }} <span>→</span>
+        </div>
+      </v-card>
     </div>
   </AppShell>
 </template>
 
 <script setup lang="ts">
 import type { Project, SessionUser } from "~/lib/auth";
-useHead({ title: "Projects" });
+const { t } = useI18n();
+useHead({ title: () => t("ui.projects") });
 const localePath = useLocalePath();
 const user = useState<SessionUser | null>("session-user", () => null);
 const isAdmin = computed(() => user.value?.role === "admin");
@@ -129,7 +161,7 @@ async function createProject() {
     copied.value = false;
     await refresh();
   } catch {
-    actionError.value = "Could not create project. Please try again.";
+    actionError.value = t("ui.createProjectError");
   } finally {
     busy.value = false;
   }
@@ -139,8 +171,7 @@ async function copyToken() {
     await navigator.clipboard.writeText(newToken.value);
     copied.value = true;
   } catch {
-    actionError.value =
-      "Could not copy the token. Select and copy it manually.";
+    actionError.value = t("ui.copyError");
   }
 }
 </script>

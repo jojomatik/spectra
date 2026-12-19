@@ -1,14 +1,18 @@
 <template>
   <form @submit.prevent="onLogin">
-    <v-text-field v-model="username" label="Username" autocomplete="username" />
-    <password-input-field v-model="password" label="Password" />
+    <v-text-field
+      v-model="username"
+      :label="$t('ui.username')"
+      autocomplete="username"
+    />
+    <password-input-field v-model="password" :label="$t('ui.password')" />
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
     <v-btn
       type="submit"
       :disabled="!username || !password || loading"
       block
       color="primary"
-      >Sign in</v-btn
+      >{{ $t("ui.signIn") }}</v-btn
     >
   </form>
 </template>
@@ -16,6 +20,7 @@
 <script lang="ts" setup>
 import PasswordInputField from "~/components/ui/PasswordInputField.vue";
 import type { SessionUser } from "~/lib/auth";
+const { t } = useI18n();
 
 const username = ref("");
 const password = ref<string | null>("");
@@ -34,7 +39,7 @@ async function onLogin() {
       session.user;
     emit("login");
   } catch {
-    error.value = "Unable to sign in. Please check your credentials.";
+    error.value = t("ui.loginErrorShort");
   } finally {
     password.value = "";
     loading.value = false;

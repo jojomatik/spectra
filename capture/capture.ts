@@ -1,7 +1,7 @@
 import { chromium, type BrowserContext } from "playwright";
 import { z } from "zod";
-import type { CaptureConfig } from "./config";
-import { validatePng } from "./limits";
+import type { CaptureConfig } from "./config.ts";
+import { validatePng } from "./limits.ts";
 
 export type Screenshot = { id: string; name: string; image: string };
 type Target = { id: string; name: string; url: string; fullPage: boolean };

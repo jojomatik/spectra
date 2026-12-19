@@ -1348,6 +1348,14 @@
     vuetify "3.13.8"
     vuetify-nuxt-module "1.0.0-rc.9"
 
+"@jojomatik/spectra-capture@file:./capture":
+  version "2.0.4-beta.3"
+  dependencies:
+    playwright "1.66.1"
+    tsx "4.23.16"
+    yaml "2.9.1"
+    zod "4.6.7"
+
 "@jridgewell/gen-mapping@^0.3.12", "@jridgewell/gen-mapping@^0.3.5":
   version "0.3.13"
   resolved "https://registry.yarnpkg.com/@jridgewell/gen-mapping/-/gen-mapping-0.3.13.tgz#6342a19f44347518c93e43b1ac69deb3c4656a1f"

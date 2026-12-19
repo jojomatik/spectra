@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
-import type { CaptureConfig } from "./config";
+import type { CaptureConfig } from "./config.ts";
 
 const mimeTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",

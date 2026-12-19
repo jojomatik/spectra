@@ -1,50 +1,62 @@
 <template>
-  <AppShell title="Overview">
+  <AppShell :title="$t('ui.overview')">
     <div class="page-heading">
       <div>
-        <div class="eyebrow">Your workspace</div>
-        <h1 style="margin-top: 8px">Overview</h1>
+        <div class="eyebrow">{{ $t("ui.yourWorkspace") }}</div>
+        <h1 style="margin-top: 8px">{{ $t("ui.overview") }}</h1>
         <p class="subtitle">
-          Keep an eye on every visual change, all in one place.
+          {{ $t("ui.overviewDesc") }}
         </p>
       </div>
-      <NuxtLink :to="localePath('/projects')" class="button-secondary"
-        >View projects <span>→</span></NuxtLink
+      <v-btn
+        variant="text"
+        :to="localePath('/projects')"
+        class="button-secondary"
       >
+        {{ $t("ui.viewProjects") }} <span>→</span>
+      </v-btn>
     </div>
-    <div v-if="error" class="error-message" role="alert">
-      Could not load your workspace. Please refresh and try again.
-    </div>
+    <v-alert
+      v-if="error"
+      type="error"
+      variant="tonal"
+      class="error-message"
+      role="alert"
+    >
+      {{ $t("ui.workspaceError") }}
+    </v-alert>
     <template v-else>
       <div class="stats">
-        <div class="panel stat">
+        <v-card variant="outlined" class="panel stat">
           <div class="stat-icon purple">◫</div>
           <div>
-            <div class="stat-label">Total projects</div>
+            <div class="stat-label">{{ $t("ui.totalProjects") }}</div>
             <div class="stat-value">{{ projects.length }}</div>
           </div>
-        </div>
-        <div class="panel stat">
+        </v-card>
+        <v-card variant="outlined" class="panel stat">
           <div class="stat-icon orange">◷</div>
           <div>
-            <div class="stat-label">Needs review</div>
+            <div class="stat-label">{{ $t("ui.needsReview") }}</div>
             <div class="stat-value">{{ changedCount }}</div>
           </div>
-        </div>
-        <div class="panel stat">
+        </v-card>
+        <v-card variant="outlined" class="panel stat">
           <div class="stat-icon green">✓</div>
           <div>
-            <div class="stat-label">Approved builds</div>
+            <div class="stat-label">{{ $t("ui.approvedBuilds") }}</div>
             <div class="stat-value">{{ approvedCount }}</div>
           </div>
-        </div>
+        </v-card>
       </div>
       <div class="section-title">
         <div>
-          <h2>Recent builds</h2>
-          <p class="subtitle">The latest activity across your projects.</p>
+          <h2>{{ $t("ui.recentBuilds") }}</h2>
+          <p class="subtitle">{{ $t("ui.recentDesc") }}</p>
         </div>
-        <span class="small muted">{{ builds.length }} total</span>
+        <span class="small muted">{{
+          $t("ui.total", { count: builds.length })
+        }}</span>
       </div>
       <BuildTable :builds="builds" :projects="projects" @updated="refresh" />
     </template>
@@ -53,7 +65,8 @@
 
 <script setup lang="ts">
 import type { Build, Project } from "~/lib/auth";
-useHead({ title: "Overview" });
+const { t } = useI18n();
+useHead({ title: () => t("ui.overview") });
 const localePath = useLocalePath();
 const {
   data: projectData,

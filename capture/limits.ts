@@ -1,5 +1,5 @@
-import type { Screenshot } from "./capture";
-import type { BuildMetadata } from "./metadata";
+import type { Screenshot } from "./capture.ts";
+import type { BuildMetadata } from "./metadata.ts";
 
 const MAX_PNG_BYTES = 5_000_000;
 const MAX_DIMENSION = 4096;

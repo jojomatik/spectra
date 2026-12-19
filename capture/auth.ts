@@ -1,5 +1,5 @@
 import type { BrowserContext } from "playwright";
-import type { CaptureConfig } from "./config";
+import type { CaptureConfig } from "./config.ts";
 
 export function captureAuthentication(
   config: CaptureConfig,

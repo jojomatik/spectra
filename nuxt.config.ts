@@ -8,6 +8,12 @@ export default defineNuxtConfig({
       title: "Spectra",
     },
   },
+  runtimeConfig: {
+    public: {
+      gitRef: process.env.GIT_REF || "development",
+      gitSha: process.env.GIT_SHA || "development",
+    },
+  },
   faviconModule: {
     enabled: true,
   },

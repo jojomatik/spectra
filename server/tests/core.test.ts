@@ -4,9 +4,29 @@ import { once } from "node:events";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { PNG } from "pngjs";
-import { createApp, toNodeListener } from "h3";
-import handler from "../api/[...path]";
-import githubSettings from "../api/github/settings";
+import { createApp, createRouter, toNodeListener } from "h3";
+import health from "../api/health.get";
+import login from "../api/auth/login.post";
+import logout from "../api/auth/logout.post";
+import session from "../api/auth/session.get";
+import usersGet from "../api/users.get";
+import usersPost from "../api/users.post";
+import projectsGet from "../api/projects.get";
+import projectsPost from "../api/projects.post";
+import membersGet from "../api/projects/[id]/members.get";
+import membersPut from "../api/projects/[id]/members.put";
+import tokenPost from "../api/projects/[id]/token.post";
+import buildsGet from "../api/builds.get";
+import buildsPost from "../api/builds.post";
+import buildGet from "../api/builds/[id].get";
+import buildApprove from "../api/builds/[id]/approve.post";
+import buildReject from "../api/builds/[id]/reject.post";
+import screenshotApprove from "../api/screenshots/[id]/approve.post";
+import screenshotReject from "../api/screenshots/[id]/reject.post";
+import screenshotImage from "../api/screenshots/[id]/image.get";
+import githubSettingsGet from "../api/github/settings.get";
+import githubSettingsPut from "../api/github/settings.put";
+import githubSettingsDelete from "../api/github/settings.delete";
 import { compare } from "../utils/spectra";
 import { initializeDatabase } from "../utils/database";
 
@@ -39,8 +59,30 @@ test("authenticated builds and atomic baseline review", async () => {
   process.env.SPECTRA_GITHUB_ENCRYPTION_KEY =
     randomBytes(32).toString("base64");
   const app = createApp();
-  app.use("/api/github/settings", githubSettings);
-  app.use("/", handler);
+  const router = createRouter();
+  router.get("/api/health", health);
+  router.post("/api/auth/login", login);
+  router.post("/api/auth/logout", logout);
+  router.get("/api/auth/session", session);
+  router.get("/api/users", usersGet);
+  router.post("/api/users", usersPost);
+  router.get("/api/projects", projectsGet);
+  router.post("/api/projects", projectsPost);
+  router.get("/api/projects/:id/members", membersGet);
+  router.put("/api/projects/:id/members", membersPut);
+  router.post("/api/projects/:id/token", tokenPost);
+  router.get("/api/builds", buildsGet);
+  router.post("/api/builds", buildsPost);
+  router.get("/api/builds/:id", buildGet);
+  router.post("/api/builds/:id/approve", buildApprove);
+  router.post("/api/builds/:id/reject", buildReject);
+  router.post("/api/screenshots/:id/approve", screenshotApprove);
+  router.post("/api/screenshots/:id/reject", screenshotReject);
+  router.get("/api/screenshots/:id/image", screenshotImage);
+  router.get("/api/github/settings", githubSettingsGet);
+  router.put("/api/github/settings", githubSettingsPut);
+  router.delete("/api/github/settings", githubSettingsDelete);
+  app.use(router);
   const server = createServer(toNodeListener(app)).listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -100,6 +142,54 @@ test("authenticated builds and atomic baseline review", async () => {
     assert.equal(login.data.user.role, "admin");
     const cookie = login.response.headers.get("set-cookie")!.split(";")[0]!;
     const auth = { cookie };
+    for (const [path, method, body] of [
+      ["/api/projects", "POST", { name: "" }],
+      ["/api/projects", "POST", { name: "bad\0name" }],
+      ["/api/users", "POST", { username: "test", password: "short" }],
+      ["/api/github/settings", "PUT", { appId: 123, installationId: "456" }],
+    ] as const) {
+      assert.equal(
+        (await request(path, method, body, auth)).response.status,
+        400,
+      );
+    }
+    assert.equal(
+      (await request("/api/builds/not-a-uuid", "GET", undefined, auth)).response
+        .status,
+      404,
+    );
+    assert.equal(
+      (
+        await request(
+          "/api/projects/not-a-uuid/members",
+          "GET",
+          undefined,
+          auth,
+        )
+      ).response.status,
+      404,
+    );
+    assert.equal(
+      (await request("/api/unknown", "GET", undefined, auth)).response.status,
+      404,
+    );
+    assert.equal(
+      (await request("/api/projects", "DELETE", undefined, auth)).response
+        .status,
+      404,
+    );
+    const malformed = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: "{",
+    });
+    assert.equal(malformed.status, 400);
+    const oversized = await fetch(`${base}/api/projects`, {
+      method: "POST",
+      headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ name: "x".repeat(4096) }),
+    });
+    assert.equal(oversized.status, 413);
     const project = await request(
       "/api/projects",
       "POST",
@@ -110,6 +200,11 @@ test("authenticated builds and atomic baseline review", async () => {
     const uploadHeaders = {
       authorization: ["Bea" + "rer", project.data.token].join(" "),
     };
+    assert.equal(
+      (await request("/api/builds", "POST", { screenshots: [] }, uploadHeaders))
+        .response.status,
+      400,
+    );
     const payload = (
       branch: string,
       value: string,
@@ -151,6 +246,17 @@ test("authenticated builds and atomic baseline review", async () => {
     const changedScreenshot = feature.data.screenshots.find(
       (shot) => shot.status === "changed",
     )!;
+    assert.equal(
+      (
+        await request(
+          `/api/screenshots/${changedScreenshot.id}/image?kind=current&kind=diff`,
+          "GET",
+          undefined,
+          auth,
+        )
+      ).response.status,
+      400,
+    );
     for (const kind of ["current", "baseline", "diff", "overlay"]) {
       const response = await fetch(
         `${base}/api/screenshots/${changedScreenshot.id}/image?kind=${kind}`,
@@ -437,6 +543,17 @@ test("authenticated builds and atomic baseline review", async () => {
       "PUT",
       { userIds: [newUser.data.user.id] },
       auth,
+    );
+    assert.equal(
+      (
+        await request(
+          `/api/projects/${project.data.project.id}/members`,
+          "PUT",
+          { userIds: ["not-a-uuid"] },
+          auth,
+        )
+      ).response.status,
+      400,
     );
     assert.deepEqual(
       members.data.members.map((member) => member.id),

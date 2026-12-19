@@ -5,52 +5,80 @@
         >.</span
       >
     </div>
-    <div class="login-card panel">
+    <CCard max-width="430px" class="login-card panel">
       <div class="login-icon">✳</div>
-      <h1>Welcome back</h1>
-      <p class="subtitle">Sign in to your visual testing workspace.</p>
+      <h1>{{ $t("ui.welcome") }}</h1>
+      <p class="subtitle">{{ $t("ui.loginDesc") }}</p>
       <form class="login-form" @submit.prevent="submit">
-        <div v-if="error" class="error-message" role="alert">{{ error }}</div>
+        <v-alert
+          v-if="error"
+          type="error"
+          variant="tonal"
+          class="error-message"
+          role="alert"
+          >{{ error }}</v-alert
+        >
         <div class="field">
-          <label class="form-label" for="username">Username</label
-          ><input
+          <label class="form-label" for="username">{{
+            $t("ui.username")
+          }}</label><v-text-field
             id="username"
             v-model="username"
-            class="text-input"
+            variant="outlined"
+            density="compact"
+            hide-details
             autocomplete="username"
             required
-            placeholder="Enter your username"
+            :placeholder="$t('ui.usernamePlaceholder')"
           />
         </div>
         <div class="field">
-          <label class="form-label" for="password">Password</label
-          ><input
+          <label class="form-label" for="password">{{
+            $t("ui.password")
+          }}</label><v-text-field
             id="password"
             v-model="password"
-            class="text-input"
+            variant="outlined"
+            density="compact"
+            hide-details
             type="password"
             autocomplete="current-password"
             required
-            placeholder="Enter your password"
+            :placeholder="$t('ui.passwordPlaceholder')"
           />
         </div>
-        <button class="button-primary login-submit" :disabled="loading">
-          {{ loading ? "Signing in..." : "Sign in" }} <span>→</span>
-        </button>
+        <v-btn
+          variant="text"
+          type="submit"
+          class="button-primary login-submit"
+          :disabled="loading"
+        >
+          {{ loading ? $t("ui.signingIn") : $t("ui.signIn") }} <span>→</span>
+        </v-btn>
       </form>
-    </div>
-    <p class="login-footer">A clearer view of every change.</p>
+    </CCard>
+    <p class="login-footer">{{ $t("ui.loginFooter") }}</p>
+    <v-btn
+      variant="text"
+      size="small"
+      :to="switchLocalePath(locale === 'en' ? 'de' : 'en')"
+      :aria-label="$t('change')"
+    >
+      {{ locale === "en" ? "Deutsch" : "English" }}
+    </v-btn>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { SessionUser } from "~/lib/auth";
-useHead({ title: "Sign in" });
+const { t, locale } = useI18n();
+useHead({ title: () => t("ui.signIn") });
 const username = ref("");
 const password = ref("");
 const error = ref("");
 const loading = ref(false);
 const localePath = useLocalePath();
+const switchLocalePath = useSwitchLocalePath();
 async function submit() {
   loading.value = true;
   error.value = "";
@@ -63,8 +91,7 @@ async function submit() {
       session.user;
     await navigateTo(localePath("/"));
   } catch {
-    error.value =
-      "Unable to sign in. Please check your credentials and try again.";
+    error.value = t("ui.loginError");
   } finally {
     password.value = "";
     loading.value = false;
@@ -87,8 +114,6 @@ async function submit() {
 }
 .login-card {
   width: 100%;
-  max-width: 430px;
-  padding: 40px;
 }
 .login-icon {
   width: 42px;
@@ -113,10 +138,5 @@ async function submit() {
   margin-top: 26px;
   font-size: 12px;
   color: #a5a5b5;
-}
-@media (max-width: 500px) {
-  .login-card {
-    padding: 28px;
-  }
 }
 </style>

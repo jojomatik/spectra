@@ -1,11 +1,13 @@
+#!/usr/bin/env node
 import { resolve } from "node:path";
+import { realpathSync } from "node:fs";
 import { z } from "zod";
-import { loadConfig } from "./config";
-import { captureTargets, discoverTargets } from "./capture";
-import { githubMetadata } from "./metadata";
-import { captureAuthentication } from "./auth";
-import { startStorybook } from "./storybook";
-import { serializeBuild } from "./limits";
+import { loadConfig } from "./config.ts";
+import { captureTargets, discoverTargets } from "./capture.ts";
+import { githubMetadata } from "./metadata.ts";
+import { captureAuthentication } from "./auth.ts";
+import { startStorybook } from "./storybook.ts";
+import { serializeBuild } from "./limits.ts";
 
 const resultSchema = z.object({
   build: z.object({
@@ -22,7 +24,7 @@ export async function run(
   let configPath = "spectra.yml";
   if (args.length) {
     if (args.length !== 2 || args[0] !== "--config" || !args[1]) {
-      throw new Error("Usage: tsx capture/cli.ts [--config spectra.yml]");
+      throw new Error("Usage: spectra-capture [--config spectra.yml]");
     }
     configPath = args[1];
   }
@@ -72,7 +74,7 @@ export async function run(
 
 if (
   process.argv[1] &&
-  resolve(process.argv[1]) === resolve(import.meta.filename)
+  realpathSync(resolve(process.argv[1])) === realpathSync(import.meta.filename)
 ) {
   run(process.argv.slice(2))
     .then((code) => {

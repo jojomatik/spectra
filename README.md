@@ -107,6 +107,14 @@ after a newer one. The included workflow cancels superseded runs.
 The default branch comes from GitHub event metadata; there is no separate
 default-branch setting in the project UI.
 
+## Administrator database viewer
+
+Authenticated administrators can access the read-only viewer at
+`/admin/database` in development. It exposes only allowlisted metadata columns,
+not credentials, tokens, or screenshot image data. In production it is
+disabled by default; set `NUXT_PUBLIC_DB_VIEWER=true` on the server to enable
+it. Restart the server after changing the setting.
+
 ## Dogfooding bootstrap
 
 1. Deploy Spectra as above, sign in, and create a project for this repository.
@@ -126,33 +134,54 @@ script in a pull request can read secrets available to its job.
 
 ## Example for another repository
 
-The following illustrates the capture step after checking out and starting the
-application under test. Pin the Spectra checkout to a reviewed commit or
-release, and use the same Node version for reproducible screenshots:
+The capture client is a standalone npm package in `capture/`. Build a tarball
+from a reviewed Spectra checkout, then install it in the tested project:
+
+```sh
+# In the Spectra checkout:
+npm pack ./capture
+# In the project to test (use the actual tarball path and version):
+npm install --save-dev /path/to/jojomatik-spectra-capture-2.0.4-beta.3.tgz
+npx playwright install --with-deps chromium
+npx spectra-capture --config spectra.yml
+```
+
+The package requires Node 24 or newer. It includes its runtime dependencies;
+the consuming project does not need the Spectra source tree or a separate
+`tsx` installation. Its
+configuration path, Storybook build command and output directory are resolved
+from the current working directory, not the package directory. Install the
+same Playwright version and browser on CI for consistent screenshots.
+
+Commit the consumer's package manifest and lockfile, and make the tarball
+available to CI (or install a published copy of the package when available).
+The following action runs the already installed local binary; it does not
+install dependencies, browsers, or start the application. Pin the action to
+a reviewed commit and use a consistent Node version:
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
   with:
     persist-credentials: false
-- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-  with:
-    repository: jojomatik/spectra
-    ref: REPLACE_WITH_REVIEWED_COMMIT
-    path: .spectra-client
-    persist-credentials: false
 - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
   with:
     node-version: "26.15.0"
-- run: yarn install --frozen-lockfile
-- run: yarn --cwd .spectra-client install --frozen-lockfile
-- run: .spectra-client/node_modules/.bin/playwright install --with-deps chromium
+- run: npm ci
+- run: npx playwright install --with-deps chromium
 # Start the application at the baseUrl in spectra.yml here.
-- run: .spectra-client/node_modules/.bin/tsx .spectra-client/capture/cli.ts
-  env:
-    SPECTRA_URL: ${{ secrets.SPECTRA_URL }}
-    SPECTRA_TOKEN: ${{ secrets.SPECTRA_TOKEN }}
-    GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+- uses: jojomatik/spectra@REPLACE_WITH_REVIEWED_COMMIT
+  with:
+    url: ${{ secrets.SPECTRA_URL }}
+    token: ${{ secrets.SPECTRA_TOKEN }}
+    # Optional: config: custom.yml
+    # Optional: working-directory: path/to/project
 ```
+
+For a subdirectory, install the package in that directory and set
+`working-directory`; `config` is relative to that directory. The action passes
+its inputs as environment variables rather than interpolating them into shell
+commands. GitHub event metadata supplies the default branch. Avoid exposing
+secrets to untrusted pull requests or build scripts.
 
 For Spectra's own protected pages, its workflow additionally sets
 `SPECTRA_CAPTURE_USERNAME` and `SPECTRA_CAPTURE_PASSWORD` for its disposable
@@ -166,7 +195,10 @@ Use Node 26.13 or later and Yarn Classic: `yarn install --frozen-lockfile`,
 initializes PGlite and applies its schema migrations automatically. For
 `yarn test`, install Chromium with `yarn playwright install chromium` and run
 `yarn test`; the tests use an in-memory PGlite database and need no database
-service or configuration.
+service or configuration. `yarn test:coverage` also writes
+`coverage/lcov.info`. `yarn test:capture-package` packs and installs the CLI
+in a separate local consumer, then exercises a real browser capture; it needs
+network access for npm dependencies and an installed Chromium.
 
 The template's Chromatic workflow and command are not used. Chromatic remains
 a transitive dependency of the inherited `@jojomatik/nuxt-bundle`; replacing
@@ -194,7 +226,7 @@ codec, parser, or comparison engine in this project.
   and [Zod](https://github.com/colinhacks/zod), MIT, ~45k stars, 164 open
   issues, both active in 2026, provide parsing and schema validation.
 - [tsx](https://github.com/privatenumber/tsx), MIT, ~12k stars, 129 open issues,
-  active December 2026 releases, executes the TypeScript capture client in CI
+  active December 2026 releases, runs the capture client and TypeScript tests
   (~405 KB unpacked, excluding dependencies).
 
 Pixelmatch produces the diff image; an additional exact RGBA check accounts for

@@ -1,33 +1,42 @@
 <template>
-  <AppShell title="Project">
+  <AppShell :title="$t('ui.project')">
     <NuxtLink :to="localePath('/projects')" class="link small"
-      >← All projects</NuxtLink
+      >← {{ $t("ui.allProjects") }}</NuxtLink
     >
     <div class="page-heading" style="margin-top: 20px">
       <div>
-        <div class="eyebrow">Project</div>
-        <h1 style="margin-top: 8px">{{ project?.name || "Project" }}</h1>
+        <div class="eyebrow">{{ $t("ui.project") }}</div>
+        <h1 style="margin-top: 8px">{{ project?.name || $t("ui.project") }}</h1>
         <p class="subtitle">
-          Review visual changes and manage your project's builds.
+          {{ $t("ui.projectDesc") }}
         </p>
       </div>
-      <NuxtLink
+      <v-btn
         v-if="isAdmin && project"
+        variant="text"
         :to="localePath('/settings')"
         class="button-secondary"
-        >⚙ Project settings</NuxtLink
+        >⚙ {{ $t("ui.projectSettings") }}</v-btn
       >
     </div>
-    <div v-if="error" class="error-message" role="alert">
-      Could not load this project. Please try again.
-    </div>
-    <div v-else-if="!project" class="panel empty">
-      Project not found or you do not have access.
-    </div>
+    <v-alert
+      v-if="error"
+      type="error"
+      variant="tonal"
+      class="error-message"
+      role="alert"
+    >
+      {{ $t("ui.projectError") }}
+    </v-alert>
+    <v-card v-else-if="!project" variant="outlined" class="panel empty">
+      {{ $t("ui.projectMissing") }}
+    </v-card>
     <template v-else
       ><div class="section-title">
-        <h2>Builds</h2>
-        <span class="small muted">{{ builds.length }} total</span>
+        <h2>{{ $t("ui.builds") }}</h2>
+        <span class="small muted">{{
+          $t("ui.total", { count: builds.length })
+        }}</span>
       </div>
       <BuildTable
         :builds="builds"
@@ -39,7 +48,8 @@
 
 <script setup lang="ts">
 import type { Build, Project, SessionUser } from "~/lib/auth";
-useHead({ title: "Project" });
+const { t } = useI18n();
+useHead({ title: () => t("ui.project") });
 const route = useRoute();
 const localePath = useLocalePath();
 const user = useState<SessionUser | null>("session-user", () => null);
