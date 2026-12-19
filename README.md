@@ -1,56 +1,181 @@
-# Nuxt Base
+# Spectra
 
-A starter project for Nuxt 4 with:
+Spectra is a self-hosted visual regression testing application built on Nuxt,
+Vue, Vuetify and PostgreSQL. Chromium runs in CI, not on the Spectra server.
+Screenshot images and build history are stored in PostgreSQL.
+This first version uses parameterized SQL and PostgreSQL image columns
+directly; it does not yet provide a pluggable image-storage backend.
 
-- ESLint and Prettier
-- Example Composition API components and page metadata
-- Internationalization with `@nuxtjs/i18n` and `vue-i18n`
-- Vuetify theming and components
-- Storybook with theming and internationalization modes
+## Deployment
 
-These integrations and shared configuration are provided by
-[`@jojomatik/nuxt-bundle`](https://github.com/jojomatik/nuxt-bundle), which this project
-extends from `nuxt.config.ts`.
+Install Docker Compose, copy `.env.example` to `.env`, and set the variables:
 
-If you want to opt out of `@jojomatik/nuxt-bundle` you can merge it into your projects config (e.g. `package.json`, `nuxt.config.ts`) and configure it yourself.
+- Generate `POSTGRES_PASSWORD` with `openssl rand -hex 32`. Use hexadecimal
+  characters so it can also be used in the database URL.
+- Set a unique administrator username and password (at least 12 characters).
+  They initialize the single administrator on first login; changing these
+  environment variables afterwards does not change the stored account.
+- Set `SPECTRA_PUBLIC_ORIGIN` to the external origin, e.g.
+  `https://spectra.example.com`. Terminate HTTPS at a reverse proxy and forward
+  it to `127.0.0.1:3000`. Keep `SPECTRA_SECURE_COOKIE=true` in production.
+- To use a GitHub App, generate `SPECTRA_GITHUB_ENCRYPTION_KEY` with
+  `openssl rand -base64 32`. Keep this key stable and back it up securely;
+  without it the stored GitHub private key cannot be recovered.
 
-## Setup
+Run `docker compose up -d --build`, then sign in with the administrator
+credentials. The migration service applies the SQL files before starting the
+application. The `spectra-db` volume contains persistent database data; back
+it up regularly along with the encryption key. Restrict access to `.env`, the
+database, and backups. For local HTTP development only, set
+`SPECTRA_SECURE_COOKIE=false` and use `http://127.0.0.1:3000` as the origin.
 
-Use Node.js 26.12.1 (the version used in CI) and Yarn Classic (the repository uses a
-Yarn v1 lockfile). Install the dependencies with:
+Create a project under **Projects** and copy its token immediately; it is not
+shown again. Rotate it under **Settings** if it is lost or compromised. Store
+the token as a CI secret, not in the repository. Optionally install your own
+GitHub App on the repository with Checks write permission and enter its App ID,
+installation ID and private key under **Settings**. Spectra stores the key
+encrypted and uses the Checks API to report builds for explicitly configured
+project-to-`owner/repository` bindings. Failed check requests are retried from
+a database queue, though enqueueing is not atomic with the build transaction
+and an ambiguous GitHub timeout can result in duplicate checks.
 
-```bash
-yarn install --frozen-lockfile
+## Configuration
+
+Place `spectra.yml` in the repository being tested. The included file is also
+Spectra's own configuration.
+
+| Option | Meaning |
+| --- | --- |
+| `project.name` | Required project name. |
+| `storybook.enabled` | Enable Storybook captures. Omit `storybook` for raw-only projects. |
+| `storybook.buildCommand` | Command and arguments to build Storybook; default `npm run build-storybook`. Shell syntax is not supported. |
+| `storybook.outputDirectory` | Static build directory; default `storybook-static`. |
+| `storybook.url` | Optional URL of an already running Storybook, instead of building and serving it. |
+| `baseUrl` | Base HTTP(S) URL for relative screenshot URLs. |
+| `screenshots` | Array of raw screenshots; may be omitted for Storybook-only projects. |
+| `screenshots[].name` | Required stable name, also used as the ID unless `id` is set. |
+| `screenshots[].id` | Optional stable ID independent of the name or list order. |
+| `screenshots[].url` | Absolute HTTP(S) URL or path relative to `baseUrl`. |
+| `screenshots[].fullPage` | Capture the full page; defaults to `true`. |
+| `viewport.width`, `viewport.height` | Chromium viewport in pixels; defaults to 1280 × 720. |
+
+The CLI validates the configuration, builds and serves Storybook if enabled,
+discovers stories from `index.json`, and captures each story and configured
+URL. Start any application required by the raw URLs before running the CLI.
+Run it from the tested repository's root with `SPECTRA_URL` and `SPECTRA_TOKEN`
+set. GitHub event metadata supplies the repository, commit, branches and PR
+number. A changed build exits nonzero so it can be reviewed.
+
+Uploads are limited to 25 MB of JSON and 5,000 screenshots; each PNG is
+limited to 5 MB, 4,096 pixels per side, and 8 million pixels. A failed capture
+is not uploaded. Very large suites need to be reduced to fit these limits;
+chunked uploads are not yet supported.
+
+Complete default-branch uploads update the baseline automatically. If a
+default-branch build is missing previously captured screenshots, it instead
+requires explicit review before any baseline change; this avoids silently
+discarding images from an incomplete collection. Approvals on a feature branch
+apply to subsequent builds of that branch.
+Run only one default-branch capture at a time: uploads are serialized, but
+Spectra does not verify Git ancestry or reject an older build that arrives
+after a newer one. The included workflow cancels superseded runs.
+The default branch comes from GitHub event metadata; there is no separate
+default-branch setting in the project UI.
+
+## Dogfooding bootstrap
+
+1. Deploy Spectra as above, sign in, and create a project for this repository.
+2. Set repository Actions secrets `SPECTRA_URL` (the reachable HTTPS origin)
+   and `SPECTRA_TOKEN` (the project token). Configure the GitHub App if checks
+   are desired, and bind the project to this repository in **Settings**.
+3. Enable `.github/workflows/spectra.yml` and run it on the default branch to
+   establish the initial baseline. It builds an isolated Spectra application
+   and database, captures its Storybook and configured pages, and uploads them
+   to the deployed instance.
+4. Subsequent default-branch and same-repository pull request builds use the
+   same capture and review path. Review differences in the deployed instance.
+
+The workflow deliberately skips fork pull requests because it uses repository
+secrets. Only run secret-bearing workflows on trusted code: a workflow or build
+script in a pull request can read secrets available to its job.
+
+## Example for another repository
+
+The following illustrates the capture step after checking out and starting the
+application under test. Pin the Spectra checkout to a reviewed commit or
+release, and use the same Node version for reproducible screenshots:
+
+```yaml
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+  with:
+    persist-credentials: false
+- uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+  with:
+    repository: jojomatik/spectra
+    ref: REPLACE_WITH_REVIEWED_COMMIT
+    path: .spectra-client
+    persist-credentials: false
+- uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+  with:
+    node-version: "26.15.0"
+- run: yarn install --frozen-lockfile
+- run: yarn --cwd .spectra-client install --frozen-lockfile
+- run: .spectra-client/node_modules/.bin/playwright install --with-deps chromium
+# Start the application at the baseUrl in spectra.yml here.
+- run: .spectra-client/node_modules/.bin/tsx .spectra-client/capture/cli.ts
+  env:
+    SPECTRA_URL: ${{ secrets.SPECTRA_URL }}
+    SPECTRA_TOKEN: ${{ secrets.SPECTRA_TOKEN }}
+    GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 ```
+
+For Spectra's own protected pages, its workflow additionally sets
+`SPECTRA_CAPTURE_USERNAME` and `SPECTRA_CAPTURE_PASSWORD` for its disposable
+local application. These optional variables are specifically for Spectra
+login, not general-purpose browser automation.
 
 ## Development
 
-Start the development server at http://localhost:3000:
+Use Node 26.13 or later and Yarn Classic: `yarn install --frozen-lockfile`,
+`yarn dev`, `yarn lint`, `yarn build`, and `yarn build-storybook`.
+Configure PostgreSQL and apply the SQL migrations before using the server.
+For `yarn test`, install Chromium with `yarn playwright install chromium` and
+set `DATABASE_URL` to a **disposable** PostgreSQL database with the migrations
+applied. The integration tests create and modify data in that database.
+Set `SPECTRA_GITHUB_TEST_DATABASE_URL` to a second migrated disposable database
+to include the GitHub integration test.
 
-```bash
-yarn dev
-```
+The template's Chromatic workflow and command are not used. Chromatic remains
+a transitive dependency of the inherited `@jojomatik/nuxt-bundle`; replacing
+that bundle would also replace the existing Nuxt design foundation.
 
-Run linting:
+## Dependency decisions
 
-```bash
-yarn lint
-```
+The following snapshot was checked in December 2026; issue and star counts
+change. The packages avoid maintaining a browser, PostgreSQL protocol, image
+codec, parser, or comparison engine in this project.
 
-Start Storybook at http://localhost:6006:
+- [Playwright](https://github.com/microsoft/playwright), Apache-2.0, ~103k
+  stars, 38 open issues, active December 2026 releases. Chromium is the largest
+  runtime dependency and is installed in CI, not needed by the web server.
+- [pixelmatch](https://github.com/mapbox/pixelmatch), ISC, ~7k stars, 8 open
+  issues, release 8.0.0 in October 2026 and recent commits. Its raw-pixel API
+  is small (~37 KB unpacked).
+- [pngjs](https://github.com/pngjs/pngjs), MIT, ~750 stars and 52 open issues,
+  last release in 2023 and last repository push in 2024. It is a small pure-JS
+  PNG codec (~650 KB unpacked), but its maintenance inactivity is a risk.
+- [node-postgres](https://github.com/brianc/node-postgres), MIT, ~13k stars,
+  613 open issues, active 2026 releases; it is a small PostgreSQL driver.
+- [yaml](https://github.com/eemeli/yaml), ISC, ~1.7k stars, 58 open issues,
+  and [Zod](https://github.com/colinhacks/zod), MIT, ~45k stars, 164 open
+  issues, both active in 2026, provide parsing and schema validation.
+- [tsx](https://github.com/privatenumber/tsx), MIT, ~12k stars, 129 open issues,
+  active December 2026 releases, executes the TypeScript capture client in CI
+  (~405 KB unpacked, excluding dependencies).
 
-```bash
-yarn storybook
-```
+Pixelmatch produces the diff image; an additional exact RGBA check accounts for
+transparent pixel and dimension changes that visual color comparison can miss.
 
-## Production
-
-Build the application and run the production server:
-
-```bash
-yarn build
-yarn start
-```
-
-See the [Nuxt deployment documentation](https://nuxt.com/docs/getting-started/deployment)
-for deployment options.
+The existing [blockcluster](https://github.com/jojomatik/blockcluster) project
+was consulted for its authentication, session, API and migration patterns;
+its AGPL code and visual design were not copied.

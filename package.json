@@ -5,17 +5,26 @@
     "build": "nuxi build",
     "start": "node .output/server/index.mjs",
     "lint": "eslint . --max-warnings 0",
+    "test": "node --import tsx --test capture/*.test.ts server/tests/core.test.ts server/github/*.test.ts",
     "semantic-release": "semantic-release",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build",
-    "chromatic": "npx chromatic"
+    "build-storybook": "storybook build"
   },
   "dependencies": {
     "@jojomatik/nuxt-bundle": "2.0.5-beta.3",
     "nuxt": "4.7.1",
-    "vue": "3.5.47"
+    "pg": "8.23.1",
+    "pixelmatch": "8.0.0",
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0",
+    "tsx": "4.23.16",
+    "vue": "3.5.47",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@types/pngjs": "6.0.5",
     "eslint": "10.17.0",
     "vite": "8.4.3"
   },

@@ -1,0 +1,75 @@
+name: Spectra visual tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spectra-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visual:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: spectra
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: spectra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U spectra -d spectra"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26.15.0"
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: yarn build
+      - name: Initialize CI database
+        run: |
+          for migration in database/migrations/*.sql; do
+            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U spectra -d spectra < "$migration"
+          done
+      - name: Start Spectra
+        env:
+          DATABASE_URL: "postgresql://127.0.0.1:5432/spectra"
+          PGUSER: spectra
+          PGPASSWORD: local-ci-only
+          SPECTRA_ADMIN_USERNAME: ci
+          SPECTRA_ADMIN_PASSWORD: ci-only-password-not-for-production
+          SPECTRA_PUBLIC_ORIGIN: http://127.0.0.1:3000
+          SPECTRA_SECURE_COOKIE: "false"
+        run: |
+          yarn start > /tmp/spectra-server.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/api/health > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/spectra-server.log
+          exit 1
+      - run: yarn playwright install --with-deps chromium
+      - name: Capture and compare using Spectra
+        env:
+          SPECTRA_URL: ${{ secrets.SPECTRA_URL }}
+          SPECTRA_TOKEN: ${{ secrets.SPECTRA_TOKEN }}
+          SPECTRA_CAPTURE_USERNAME: ci
+          SPECTRA_CAPTURE_PASSWORD: ci-only-password-not-for-production
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: yarn tsx capture/cli.ts

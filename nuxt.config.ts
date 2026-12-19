@@ -5,7 +5,7 @@ export default defineNuxtConfig({
   extends: ["@jojomatik/nuxt-bundle"],
   app: {
     head: {
-      titleTemplate: "%s - nuxt-3-base",
+      title: "Spectra",
     },
   },
   faviconModule: {

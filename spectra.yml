@@ -1,0 +1,20 @@
+project:
+  name: Spectra
+
+storybook:
+  enabled: true
+  buildCommand: yarn build-storybook
+  outputDirectory: storybook-static
+
+baseUrl: http://127.0.0.1:3000
+screenshots:
+  - name: dashboard
+    url: /
+    fullPage: true
+  - name: login
+    url: /auth/login
+    fullPage: true
+
+viewport:
+  width: 1440
+  height: 900
