@@ -112,8 +112,10 @@ default-branch setting in the project UI.
 Authenticated administrators can access the read-only viewer at
 `/admin/database` in development. It exposes only allowlisted metadata columns,
 not credentials, tokens, or screenshot image data. In production it is
-disabled by default; set `NUXT_PUBLIC_DB_VIEWER=true` on the server to enable
-it. Restart the server after changing the setting.
+disabled by default. For Compose deployments, set `NUXT_PUBLIC_DB_VIEWER=true`
+in `.env`, then run `docker compose up -d app` to recreate the container with
+the new setting. For other deployments, set the variable on the server and
+restart it.
 
 ## Dogfooding bootstrap
 
