@@ -1,4 +1,12 @@
-import { db } from "../utils/spectra";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
+import {
+  spectraBuilds,
+  spectraGithubCheckQueue,
+  spectraGithubChecks,
+  spectraGithubRepositoryBindings,
+  spectraGithubSettings,
+} from "../database/schema";
+import { initializeDatabase } from "../utils/database";
 import { appJwt, decryptPrivateKey } from "./crypto";
 import { githubRepository } from "./repository";
 
@@ -167,97 +175,145 @@ export async function publishGitHubCheck(
 }
 
 export async function publishBuildCheck(buildId: string): Promise<void> {
-  await db().query(
-    "INSERT INTO spectra_github_check_queue (build_id) VALUES ($1) ON CONFLICT (build_id) DO UPDATE SET revision=spectra_github_check_queue.revision+1, attempts=0, next_attempt_at=now()",
-    [buildId],
-  );
+  const { database } = await initializeDatabase();
+  await database
+    .insert(spectraGithubCheckQueue)
+    .values({ buildId })
+    .onConflictDoUpdate({
+      target: spectraGithubCheckQueue.buildId,
+      set: {
+        revision: sql`${spectraGithubCheckQueue.revision} + 1`,
+        attempts: 0,
+        nextAttemptAt: new Date(),
+      },
+    });
   await processBuildCheck(buildId);
 }
 
+const processing = new Set<string>();
+
 async function processBuildCheck(buildId: string): Promise<void> {
-  const client = await db().connect();
-  let locked = false;
-  let revision: string | undefined;
+  const { database } = await initializeDatabase();
+  if (processing.has(buildId)) return;
+  processing.add(buildId);
+  let job: { revision: number; attempts: number } | undefined;
   try {
-    locked = (
-      await client.query(
-        "SELECT pg_try_advisory_lock(hashtextextended('spectra-github:' || $1, 0)) AS locked",
-        [buildId],
+    [job] = await database
+      .select({
+        revision: spectraGithubCheckQueue.revision,
+        attempts: spectraGithubCheckQueue.attempts,
+      })
+      .from(spectraGithubCheckQueue)
+      .where(
+        and(
+          eq(spectraGithubCheckQueue.buildId, buildId),
+          lte(spectraGithubCheckQueue.nextAttemptAt, new Date()),
+        ),
       )
-    ).rows[0].locked;
-    if (!locked) return;
-    const job = (
-      await client.query(
-        "SELECT revision FROM spectra_github_check_queue WHERE build_id=$1 AND next_attempt_at <= now()",
-        [buildId],
-      )
-    ).rows[0];
+      .limit(1);
     if (!job) return;
-    revision = job.revision;
-    const build = (
-      await client.query(
-        "SELECT id,project_id,repository,commit_sha,status FROM spectra_builds WHERE id=$1",
-        [buildId],
-      )
-    ).rows[0] as Build | undefined;
+    const [build] = await database
+      .select({
+        id: spectraBuilds.id,
+        projectId: spectraBuilds.projectId,
+        repository: spectraBuilds.repository,
+        commit_sha: spectraBuilds.commitSha,
+        status: spectraBuilds.status,
+      })
+      .from(spectraBuilds)
+      .where(eq(spectraBuilds.id, buildId))
+      .limit(1);
     if (build) {
-      const settings = (
-        await client.query(
-          "SELECT s.app_id,s.installation_id,s.private_key_encrypted FROM spectra_github_settings s JOIN spectra_github_repository_bindings b ON b.singleton=s.singleton JOIN spectra_builds build ON build.project_id=b.project_id WHERE s.singleton=true AND build.id=$1 AND lower(build.repository)=lower(b.repository)",
-          [buildId],
+      const [settings] = await database
+        .select({
+          app_id: spectraGithubSettings.appId,
+          installation_id: spectraGithubSettings.installationId,
+          private_key_encrypted: spectraGithubSettings.privateKeyEncrypted,
+        })
+        .from(spectraGithubSettings)
+        .innerJoin(
+          spectraGithubRepositoryBindings,
+          eq(
+            spectraGithubRepositoryBindings.singleton,
+            spectraGithubSettings.singleton,
+          ),
         )
-      ).rows[0] as Settings | undefined;
+        .where(
+          and(
+            eq(spectraGithubRepositoryBindings.projectId, build.projectId),
+            sql`lower(${spectraGithubRepositoryBindings.repository}) = lower(${build.repository})`,
+          ),
+        )
+        .limit(1);
       if (settings) {
-        const existing = (
-          await client.query(
-            "SELECT app_id,installation_id,check_run_id FROM spectra_github_checks WHERE build_id=$1",
-            [buildId],
-          )
-        ).rows[0] as ExistingCheck | undefined;
+        const [existing] = await database
+          .select({
+            app_id: spectraGithubChecks.appId,
+            installation_id: spectraGithubChecks.installationId,
+            check_run_id: spectraGithubChecks.checkRunId,
+          })
+          .from(spectraGithubChecks)
+          .where(eq(spectraGithubChecks.buildId, buildId))
+          .limit(1);
         const checkId = await publishGitHubCheck(settings, build, existing);
-        await client.query(
-          "INSERT INTO spectra_github_checks (build_id,app_id,installation_id,check_run_id) VALUES ($1,$2,$3,$4) ON CONFLICT (build_id) DO UPDATE SET app_id=EXCLUDED.app_id,installation_id=EXCLUDED.installation_id,check_run_id=EXCLUDED.check_run_id",
-          [buildId, settings.app_id, settings.installation_id, checkId],
-        );
+        const values = {
+          buildId,
+          appId: settings.app_id,
+          installationId: settings.installation_id,
+          checkRunId: checkId,
+        };
+        await database
+          .insert(spectraGithubChecks)
+          .values(values)
+          .onConflictDoUpdate({
+            target: spectraGithubChecks.buildId,
+            set: values,
+          });
       }
     }
-    await client.query(
-      "DELETE FROM spectra_github_check_queue WHERE build_id=$1 AND revision=$2",
-      [buildId, revision],
-    );
-  } catch (error) {
-    if (revision !== undefined) {
-      await client.query(
-        "UPDATE spectra_github_check_queue SET attempts=attempts+1, next_attempt_at=now() + make_interval(secs => LEAST(3600, 30 * power(2, LEAST(attempts, 7)))::int) WHERE build_id=$1 AND revision=$2",
-        [buildId, revision],
+    await database
+      .delete(spectraGithubCheckQueue)
+      .where(
+        and(
+          eq(spectraGithubCheckQueue.buildId, buildId),
+          eq(spectraGithubCheckQueue.revision, job.revision),
+        ),
       );
+  } catch (error) {
+    if (job) {
+      await database
+        .update(spectraGithubCheckQueue)
+        .set({
+          attempts: job.attempts + 1,
+          nextAttemptAt: new Date(
+            Date.now() +
+              Math.min(3600, 30 * 2 ** Math.min(job.attempts, 7)) * 1000,
+          ),
+        })
+        .where(
+          and(
+            eq(spectraGithubCheckQueue.buildId, buildId),
+            eq(spectraGithubCheckQueue.revision, job.revision),
+          ),
+        );
     }
     throw error;
   } finally {
-    if (locked) {
-      try {
-        await client.query(
-          "SELECT pg_advisory_unlock(hashtextextended('spectra-github:' || $1, 0))",
-          [buildId],
-        );
-      } catch {
-        client.release(true);
-        locked = false;
-      }
-      if (locked) client.release();
-    } else {
-      client.release();
-    }
+    processing.delete(buildId);
   }
 }
 
 export async function retryPendingChecks(): Promise<void> {
-  const jobs = await db().query(
-    "SELECT build_id FROM spectra_github_check_queue WHERE next_attempt_at <= now() ORDER BY next_attempt_at LIMIT 25",
-  );
-  for (const job of jobs.rows) {
+  const { database } = await initializeDatabase();
+  const jobs = await database
+    .select({ buildId: spectraGithubCheckQueue.buildId })
+    .from(spectraGithubCheckQueue)
+    .where(lte(spectraGithubCheckQueue.nextAttemptAt, new Date()))
+    .orderBy(asc(spectraGithubCheckQueue.nextAttemptAt))
+    .limit(25);
+  for (const job of jobs) {
     try {
-      await processBuildCheck(job.build_id);
+      await processBuildCheck(job.buildId);
     } catch {
       console.error("Could not publish GitHub check");
     }

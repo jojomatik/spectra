@@ -1,6 +1,8 @@
+import { and, asc, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import {
   createError,
   defineEventHandler,
+  getCookie,
   getHeader,
   getMethod,
   getQuery,
@@ -10,19 +12,29 @@ import {
 } from "h3";
 import { PNG } from "pngjs";
 import {
-  bootstrap,
-  buildJSON,
+  authUser,
+  spectraBaselines,
+  spectraBuilds,
+  spectraProjectMemberships,
+  spectraProjects,
+  spectraScreenshots,
+} from "../database/schema";
+import { initializeDatabase, withSessionIdentity } from "../utils/database";
+import {
+  bootstrapAdmin,
+  createAuthUser,
+  deleteAuthSession,
+  findAuthSession,
+  loginAccount,
+} from "../utils/auth";
+import {
   checkOrigin,
-  checkPassword,
   compare,
-  db,
   hash,
   jsonBody,
   overlay,
   png,
   randomUUID,
-  requireSession,
-  screenshotJSON,
   sessionCookie,
   text,
   token,
@@ -32,6 +44,42 @@ import { publishBuildCheck } from "../github/checks";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const notFound = () =>
   createError({ statusCode: 404, statusMessage: "Not found" });
+const forbidden = () =>
+  createError({ statusCode: 403, statusMessage: "Admin access required" });
+const unauthorized = () =>
+  createError({ statusCode: 401, statusMessage: "Authentication required" });
+const stale = () =>
+  createError({
+    statusCode: 409,
+    statusMessage:
+      "Baseline changed since this build; recapture before approval",
+  });
+const buildJSON = (build: typeof spectraBuilds.$inferSelect) => ({
+  id: build.id,
+  projectId: build.projectId,
+  repository: build.repository,
+  commit: build.commitSha,
+  branch: build.branch,
+  baseBranch: build.baseBranch,
+  defaultBranch: build.defaultBranch,
+  pullRequest: build.pullRequest,
+  status: build.status,
+  changeStatus: build.changeStatus,
+  createdAt: build.createdAt,
+});
+const screenshotJSON = (shot: typeof spectraScreenshots.$inferSelect) => ({
+  id: shot.id,
+  name: shot.name,
+  status: shot.status,
+  reviewStatus: shot.reviewStatus,
+  diffPixels: shot.diffPixels,
+  diffPercentage: shot.diffPercentage,
+  width: shot.width,
+  height: shot.height,
+});
+const bytes = (value: Uint8Array | null | undefined) =>
+  value ? Buffer.from(value) : null;
+
 async function publish(id: string) {
   try {
     await publishBuildCheck(id);
@@ -44,10 +92,16 @@ export default defineEventHandler(async (event) => {
   const path = getRequestURL(event).pathname.replace(/\/+$/, "");
   const method = getMethod(event);
   setHeader(event, "Cache-Control", "no-store");
+  const { database } = await initializeDatabase().catch(() => {
+    throw createError({
+      statusCode: 503,
+      statusMessage: "Database unavailable",
+    });
+  });
 
   if (path === "/api/health" && method === "GET") {
     try {
-      await db().query("SELECT 1 FROM spectra_admin LIMIT 1");
+      await database.execute(sql`SELECT 1`);
       return { ok: true };
     } catch {
       throw createError({
@@ -62,67 +116,32 @@ export default defineEventHandler(async (event) => {
     const body = await jsonBody(event, 4096);
     const username = text(body.username, "username", 200);
     const password = text(body.password, "password", 1024);
-    await bootstrap();
-    const client = await db().connect();
     try {
-      await client.query("BEGIN");
-      await client.query("SELECT pg_advisory_xact_lock(1936028773, 1)");
-      await client.query(
-        "DELETE FROM spectra_login_attempts WHERE attempted_at < now() - interval '10 minutes'",
+      await bootstrapAdmin(
+        database,
+        process.env.SPECTRA_ADMIN_USERNAME ?? "",
+        process.env.SPECTRA_ADMIN_PASSWORD ?? "",
       );
-      const attempts = await client.query(
-        "SELECT count(*)::int AS count FROM spectra_login_attempts",
-      );
-      if (attempts.rows[0].count >= 10) {
-        await client.query("COMMIT");
-        throw createError({
-          statusCode: 429,
-          statusMessage: "Too many login attempts",
-        });
-      }
-      await client.query("INSERT INTO spectra_login_attempts DEFAULT VALUES");
-      const admin = (
-        await client.query(
-          "SELECT username, password_hash FROM spectra_admin WHERE singleton = true",
-        )
-      ).rows[0];
-      const valid = await checkPassword(password, admin.password_hash);
-      if (!valid || username !== admin.username) {
-        await client.query("COMMIT");
-        throw createError({
-          statusCode: 401,
-          statusMessage: "Invalid credentials",
-        });
-      }
-      const value = token();
-      await client.query(
-        "DELETE FROM spectra_sessions WHERE expires_at <= now()",
-      );
-      await client.query(
-        "INSERT INTO spectra_sessions (token_hash, expires_at) VALUES ($1, now() + interval '7 days')",
-        [hash(value)],
-      );
-      await client.query("DELETE FROM spectra_login_attempts");
-      await client.query("COMMIT");
-      sessionCookie(event, value, 7 * 24 * 60 * 60);
-      return { user: { username: admin.username } };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
+    } catch {
+      throw createError({
+        statusCode: 503,
+        statusMessage:
+          "Admin bootstrap requires a username and a password of 12-1024 characters",
+      });
     }
-  }
-  if (path === "/api/auth/session" && method === "GET")
-    return { user: { username: await requireSession(event) } };
-  if (path === "/api/auth/logout" && method === "POST") {
-    await requireSession(event);
-    const cookie = (await import("h3")).getCookie(event, "spectra_session");
-    await db().query("DELETE FROM spectra_sessions WHERE token_hash = $1", [
-      hash(cookie!),
-    ]);
-    sessionCookie(event, "", 0);
-    return { ok: true };
+    const result = await loginAccount(database, username, password);
+    if (result.status === "rate-limited")
+      throw createError({
+        statusCode: 429,
+        statusMessage: "Too many login attempts",
+      });
+    if (result.status !== "ok")
+      throw createError({
+        statusCode: 401,
+        statusMessage: "Invalid credentials",
+      });
+    sessionCookie(event, result.token, 7 * 24 * 60 * 60);
+    return { user: result.user };
   }
 
   if (path === "/api/builds" && method === "POST") {
@@ -137,11 +156,13 @@ export default defineEventHandler(async (event) => {
         statusCode: 401,
         statusMessage: "Invalid project token",
       });
-    const project = await db().query(
-      "SELECT id FROM spectra_projects WHERE token_hash = $1",
-      [hash(parts[1]!)],
-    );
-    if (!project.rowCount)
+    const tokenHash = hash(parts[1]!);
+    const [authorized] = await database
+      .select({ id: spectraProjects.id })
+      .from(spectraProjects)
+      .where(eq(spectraProjects.tokenHash, tokenHash))
+      .limit(1);
+    if (!authorized)
       throw createError({
         statusCode: 401,
         statusMessage: "Invalid project token",
@@ -187,384 +208,559 @@ export default defineEventHandler(async (event) => {
       const { bytes, image } = png(item.image);
       return { key, name, bytes, width: image.width, height: image.height };
     });
-    const client = await db().connect();
-    try {
-      await client.query("BEGIN");
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        project.rows[0].id,
-      ]);
-      const buildId = randomUUID();
-      const build = (
-        await client.query(
-          "INSERT INTO spectra_builds (id, project_id, repository, commit_sha, branch, base_branch, default_branch, pull_request, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'unchanged') RETURNING *",
-          [
-            buildId,
-            project.rows[0].id,
-            repository,
-            commit,
-            branch,
-            baseBranch,
-            defaultBranch,
-            pullRequest,
-          ],
-        )
-      ).rows[0];
-      const screenshots: Record<string, unknown>[] = [];
+    const result = await database.transaction(async (tx) => {
+      const [project] = await tx
+        .select({ id: spectraProjects.id })
+        .from(spectraProjects)
+        .where(eq(spectraProjects.tokenHash, tokenHash))
+        .limit(1);
+      if (!project)
+        throw createError({
+          statusCode: 401,
+          statusMessage: "Invalid project token",
+        });
+      const [build] = await tx
+        .insert(spectraBuilds)
+        .values({
+          id: randomUUID(),
+          projectId: project.id,
+          repository,
+          commitSha: commit,
+          branch,
+          baseBranch,
+          defaultBranch,
+          pullRequest,
+          status: "unchanged",
+        })
+        .returning();
+      const screenshots: (typeof spectraScreenshots.$inferSelect)[] = [];
+      const baselines = await tx
+        .select()
+        .from(spectraBaselines)
+        .where(
+          and(
+            eq(spectraBaselines.projectId, project.id),
+            eq(spectraBaselines.repository, repository),
+            inArray(spectraBaselines.branch, [defaultBranch, branch]),
+          ),
+        );
       for (const item of images) {
-        const baselines = await client.query(
-          "SELECT id, branch, image, is_deleted FROM spectra_baselines WHERE project_id=$1 AND repository=$2 AND branch = ANY($3::text[]) AND screenshot_key=$4",
-          [project.rows[0].id, repository, [defaultBranch, branch], item.key],
+        const reference = baselines.find(
+          (row) =>
+            row.branch === defaultBranch && row.screenshotKey === item.key,
         );
-        const reference = baselines.rows.find(
-          (row) => row.branch === defaultBranch,
+        const target = baselines.find(
+          (row) => row.branch === branch && row.screenshotKey === item.key,
         );
-        const target = baselines.rows.find((row) => row.branch === branch);
-        const effective = target ? target.image : reference?.image;
-        const result = compare(PNG.sync.read(item.bytes), effective ?? null);
-        const row = (
-          await client.query(
-            "INSERT INTO spectra_screenshots (id, build_id, screenshot_key, name, status, diff_pixels, diff_percentage, width, height, image, baseline_image, diff_image, reference_baseline_id, target_baseline_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,name,status,review_status,diff_pixels,diff_percentage,width,height",
-            [
-              randomUUID(),
-              buildId,
-              item.key,
-              item.name,
-              result.status,
-              result.diffPixels,
-              result.diffPercentage,
-              item.width,
-              item.height,
-              item.bytes,
-              effective ?? null,
-              result.diff,
-              reference?.id ?? null,
-              target?.id ?? null,
-            ],
-          )
-        ).rows[0];
-        screenshots.push(screenshotJSON(row));
+        const effective = bytes(target ? target.image : reference?.image);
+        const comparison = compare(PNG.sync.read(item.bytes), effective);
+        const [shot] = await tx
+          .insert(spectraScreenshots)
+          .values({
+            id: randomUUID(),
+            buildId: build!.id,
+            screenshotKey: item.key,
+            name: item.name,
+            status: comparison.status,
+            diffPixels: comparison.diffPixels,
+            diffPercentage: comparison.diffPercentage,
+            width: item.width,
+            height: item.height,
+            image: item.bytes,
+            baselineImage: effective,
+            diffImage: comparison.diff,
+            referenceBaselineId: reference?.id ?? null,
+            targetBaselineId: target?.id ?? null,
+          })
+          .returning();
+        screenshots.push(shot!);
       }
-      const missing = await client.query(
-        "SELECT * FROM spectra_baselines WHERE project_id=$1 AND repository=$2 AND branch=ANY($3::text[]) AND NOT (screenshot_key = ANY($4::text[])) ORDER BY screenshot_key",
-        [project.rows[0].id, repository, [defaultBranch, branch], [...keys]],
-      );
-      for (const key of new Set<string>(
-        missing.rows.map((row) => row.screenshot_key),
+      for (const key of new Set(
+        baselines
+          .filter((row) => !keys.has(row.screenshotKey))
+          .map((row) => row.screenshotKey),
       )) {
-        const reference = missing.rows.find(
-          (row) => row.screenshot_key === key && row.branch === defaultBranch,
+        const reference = baselines.find(
+          (row) => row.screenshotKey === key && row.branch === defaultBranch,
         );
-        const target = missing.rows.find(
-          (row) => row.screenshot_key === key && row.branch === branch,
+        const target = baselines.find(
+          (row) => row.screenshotKey === key && row.branch === branch,
         );
         const source = target ?? reference;
-        if (!source || source.is_deleted) continue;
-        const image = PNG.sync.read(source.image);
-        const row = (
-          await client.query(
-            "INSERT INTO spectra_screenshots (id,build_id,screenshot_key,name,status,diff_pixels,diff_percentage,width,height,baseline_image,reference_baseline_id,target_baseline_id) VALUES ($1,$2,$3,$4,'removed',$5,100,$6,$7,$8,$9,$10) RETURNING id,name,status,review_status,diff_pixels,diff_percentage,width,height",
-            [
-              randomUUID(),
-              buildId,
-              key,
-              source.name,
-              image.width * image.height,
-              image.width,
-              image.height,
-              source.image,
-              reference?.id ?? null,
-              target?.id ?? null,
-            ],
-          )
-        ).rows[0];
-        screenshots.push(screenshotJSON(row));
+        if (!source || source.isDeleted || !source.image) continue;
+        const image = PNG.sync.read(Buffer.from(source.image));
+        const [shot] = await tx
+          .insert(spectraScreenshots)
+          .values({
+            id: randomUUID(),
+            buildId: build!.id,
+            screenshotKey: key,
+            name: source.name,
+            status: "removed",
+            diffPixels: image.width * image.height,
+            diffPercentage: 100,
+            width: image.width,
+            height: image.height,
+            baselineImage: source.image,
+            referenceBaselineId: reference?.id ?? null,
+            targetBaselineId: target?.id ?? null,
+          })
+          .returning();
+        screenshots.push(shot!);
       }
-      if (screenshots.some((s) => s.status !== "unchanged")) {
-        build.status = "changed";
-        build.change_status = "changed";
-        await client.query(
-          "UPDATE spectra_builds SET status='changed',change_status='changed' WHERE id=$1",
-          [buildId],
-        );
+      if (screenshots.some((shot) => shot.status !== "unchanged")) {
+        build!.status = "changed";
+        build!.changeStatus = "changed";
+        await tx
+          .update(spectraBuilds)
+          .set({ status: "changed", changeStatus: "changed" })
+          .where(eq(spectraBuilds.id, build!.id));
       }
       if (
         branch === defaultBranch &&
-        !screenshots.some((s) => s.status === "removed")
+        !screenshots.some((shot) => shot.status === "removed")
       ) {
         for (const item of images) {
-          await client.query(
-            "INSERT INTO spectra_baselines (id,project_id,repository,branch,screenshot_key,name,image) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (project_id,repository,branch,screenshot_key) DO UPDATE SET id=EXCLUDED.id,name=EXCLUDED.name,image=EXCLUDED.image,is_deleted=false",
-            [
-              randomUUID(),
-              project.rows[0].id,
-              repository,
-              branch,
-              item.key,
-              item.name,
-              item.bytes,
-            ],
-          );
+          const values = {
+            id: randomUUID(),
+            projectId: project.id,
+            repository,
+            branch,
+            screenshotKey: item.key,
+            name: item.name,
+            image: item.bytes,
+          };
+          await tx
+            .insert(spectraBaselines)
+            .values(values)
+            .onConflictDoUpdate({
+              target: [
+                spectraBaselines.projectId,
+                spectraBaselines.repository,
+                spectraBaselines.branch,
+                spectraBaselines.screenshotKey,
+              ],
+              set: {
+                id: values.id,
+                name: values.name,
+                image: values.image,
+                isDeleted: false,
+              },
+            });
         }
-        await client.query(
-          "DELETE FROM spectra_baselines WHERE project_id=$1 AND repository=$2 AND branch=$3 AND NOT (screenshot_key = ANY($4::text[]))",
-          [project.rows[0].id, repository, branch, [...keys]],
-        );
-        await client.query(
-          "UPDATE spectra_screenshots SET review_status='approved' WHERE build_id=$1",
-          [buildId],
-        );
-        await client.query(
-          "UPDATE spectra_builds SET status='approved' WHERE id=$1",
-          [buildId],
-        );
-        build.status = "approved";
-        for (const screenshot of screenshots)
-          screenshot.reviewStatus = "approved";
+        await tx
+          .delete(spectraBaselines)
+          .where(
+            and(
+              eq(spectraBaselines.projectId, project.id),
+              eq(spectraBaselines.repository, repository),
+              eq(spectraBaselines.branch, branch),
+              notInArray(spectraBaselines.screenshotKey, [...keys]),
+            ),
+          );
+        await tx
+          .update(spectraScreenshots)
+          .set({ reviewStatus: "approved" })
+          .where(eq(spectraScreenshots.buildId, build!.id));
+        await tx
+          .update(spectraBuilds)
+          .set({ status: "approved" })
+          .where(eq(spectraBuilds.id, build!.id));
+        build!.status = "approved";
+        for (const shot of screenshots) shot.reviewStatus = "approved";
       }
-      await client.query("COMMIT");
-      void publish(buildId);
-      setResponseStatus(event, 201);
-      return { build: buildJSON(build), screenshots };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
-  }
-
-  await requireSession(event);
-
-  if (path === "/api/projects" && method === "GET") {
-    const result = await db().query(
-      'SELECT id,name,created_at AS "createdAt" FROM spectra_projects ORDER BY created_at DESC LIMIT 100',
-    );
-    return { projects: result.rows };
-  }
-  if (path === "/api/projects" && method === "POST") {
-    const body = await jsonBody(event, 4096);
-    const name = text(body.name, "name", 200);
-    const value = token();
-    const result = await db().query(
-      'INSERT INTO spectra_projects (id,name,token_hash) VALUES ($1,$2,$3) RETURNING id,name,created_at AS "createdAt"',
-      [randomUUID(), name, hash(value)],
-    );
+      return { build: build!, screenshots };
+    });
+    void publish(result.build.id);
     setResponseStatus(event, 201);
-    return { project: result.rows[0], token: value };
-  }
-  const rotate = /^\/api\/projects\/([^/]+)\/token$/.exec(path);
-  if (rotate && method === "POST") {
-    if (!uuid.test(rotate[1]!)) throw notFound();
-    const value = token();
-    const result = await db().query(
-      "UPDATE spectra_projects SET token_hash=$1 WHERE id=$2",
-      [hash(value), rotate[1]],
-    );
-    if (!result.rowCount) throw notFound();
-    return { token: value };
-  }
-  if (path === "/api/builds" && method === "GET") {
-    const result = await db().query(
-      "SELECT * FROM spectra_builds ORDER BY created_at DESC LIMIT 100",
-    );
-    return { builds: result.rows.map(buildJSON) };
-  }
-  const detail = /^\/api\/builds\/([^/]+)$/.exec(path);
-  if (detail && method === "GET") {
-    if (!uuid.test(detail[1]!)) throw notFound();
-    const result = await db().query(
-      "SELECT * FROM spectra_builds WHERE id=$1",
-      [detail[1]],
-    );
-    if (!result.rowCount) throw notFound();
-    const screenshots = await db().query(
-      "SELECT id,name,status,review_status,diff_pixels,diff_percentage,width,height FROM spectra_screenshots WHERE build_id=$1 ORDER BY name,id",
-      [detail[1]],
-    );
     return {
-      build: buildJSON(result.rows[0]),
-      screenshots: screenshots.rows.map(screenshotJSON),
+      build: buildJSON(result.build),
+      screenshots: result.screenshots.map(screenshotJSON),
     };
   }
-  const image = /^\/api\/screenshots\/([^/]+)\/image$/.exec(path);
-  if (image && method === "GET") {
-    if (!uuid.test(image[1]!)) throw notFound();
-    const kind = getQuery(event).kind ?? "current";
-    if (kind === "overlay") {
-      const result = await db().query(
-        "SELECT image,baseline_image FROM spectra_screenshots WHERE id=$1",
-        [image[1]],
-      );
-      if (!result.rows[0]?.image || !result.rows[0]?.baseline_image)
-        throw notFound();
+
+  const cookie = getCookie(event, "spectra_session");
+  const user = cookie ? await findAuthSession(database, cookie) : undefined;
+  if (!user) throw unauthorized();
+  if (path === "/api/auth/session" && method === "GET") return { user };
+  if (path === "/api/auth/logout" && method === "POST") {
+    await deleteAuthSession(database, cookie!);
+    sessionCookie(event, "", 0);
+    return { ok: true };
+  }
+  if (path === "/api/users" && method === "POST") {
+    if (user.role !== "admin") throw forbidden();
+    const body = await jsonBody(event, 4096);
+    const username = text(body.username, "username", 200);
+    const password = text(body.password, "password", 1024);
+    if (
+      password.length < 12 ||
+      (body.role !== undefined && body.role !== "user" && body.role !== "admin")
+    )
+      throw createError({ statusCode: 400, statusMessage: "Invalid user" });
+    const created = await createAuthUser(
+      database,
+      user.id,
+      username,
+      password,
+      body.role === "admin" ? "admin" : "user",
+    ).catch((error: unknown) => {
+      const cause = error instanceof Error ? error.cause : undefined;
+      if (
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        cause.code === "23505"
+      )
+        throw createError({
+          statusCode: 409,
+          statusMessage: "Username already exists",
+        });
+      throw error;
+    });
+    setResponseStatus(event, 201);
+    return { user: created };
+  }
+
+  const memberRoute = /^\/api\/projects\/([^/]+)\/members$/.exec(path);
+  const needsBody =
+    (path === "/api/projects" && method === "POST") ||
+    (memberRoute && method === "PUT");
+  if (needsBody && user.role !== "admin") throw forbidden();
+  const body = needsBody
+    ? await jsonBody(event, memberRoute ? 64_000 : 4096)
+    : undefined;
+  const outcome = await withSessionIdentity(database, user.id, async (tx) => {
+    if (path === "/api/users" && method === "GET") {
+      if (user.role !== "admin") throw forbidden();
+      return {
+        users: await tx
+          .select({
+            id: authUser.id,
+            username: authUser.username,
+            role: authUser.role,
+          })
+          .from(authUser)
+          .orderBy(asc(authUser.username)),
+      };
+    }
+    const members = memberRoute;
+    if (members) {
+      if (user.role !== "admin") throw forbidden();
+      if (!uuid.test(members[1]!)) throw notFound();
+      const [project] = await tx
+        .select({ id: spectraProjects.id })
+        .from(spectraProjects)
+        .where(eq(spectraProjects.id, members[1]!));
+      if (!project) throw notFound();
+      if (method === "GET") {
+        const rows = await tx
+          .select({
+            id: authUser.id,
+            username: authUser.username,
+            role: authUser.role,
+          })
+          .from(spectraProjectMemberships)
+          .innerJoin(
+            authUser,
+            eq(authUser.id, spectraProjectMemberships.userId),
+          )
+          .where(eq(spectraProjectMemberships.projectId, project.id))
+          .orderBy(asc(authUser.username));
+        return { members: rows };
+      }
+      if (method === "PUT") {
+        if (
+          !Array.isArray(body?.userIds) ||
+          body.userIds.length > 1000 ||
+          body.userIds.some(
+            (id: unknown) => typeof id !== "string" || !uuid.test(id),
+          )
+        )
+          throw createError({
+            statusCode: 400,
+            statusMessage: "Invalid userIds",
+          });
+        const ids = [
+          ...new Set((body.userIds as string[]).map((id) => id.toLowerCase())),
+        ];
+        const users = ids.length
+          ? await tx
+              .select({
+                id: authUser.id,
+                username: authUser.username,
+                role: authUser.role,
+              })
+              .from(authUser)
+              .where(inArray(authUser.id, ids))
+              .orderBy(asc(authUser.username))
+          : [];
+        if (users.length !== ids.length) throw notFound();
+        await tx
+          .delete(spectraProjectMemberships)
+          .where(eq(spectraProjectMemberships.projectId, project.id));
+        if (ids.length)
+          await tx
+            .insert(spectraProjectMemberships)
+            .values(ids.map((userId) => ({ projectId: project.id, userId })));
+        return { members: users };
+      }
+      throw notFound();
+    }
+    if (path === "/api/projects" && method === "GET") {
+      return {
+        projects: await tx
+          .select({
+            id: spectraProjects.id,
+            name: spectraProjects.name,
+            createdAt: spectraProjects.createdAt,
+          })
+          .from(spectraProjects)
+          .orderBy(desc(spectraProjects.createdAt))
+          .limit(100),
+      };
+    }
+    if (path === "/api/projects" && method === "POST") {
+      if (user.role !== "admin") throw forbidden();
+      const name = text(body?.name, "name", 200);
+      const value = token();
+      const [project] = await tx
+        .insert(spectraProjects)
+        .values({ id: randomUUID(), name, tokenHash: hash(value) })
+        .returning({
+          id: spectraProjects.id,
+          name: spectraProjects.name,
+          createdAt: spectraProjects.createdAt,
+        });
+      setResponseStatus(event, 201);
+      return { project, token: value };
+    }
+    const rotate = /^\/api\/projects\/([^/]+)\/token$/.exec(path);
+    if (rotate && method === "POST") {
+      if (user.role !== "admin") throw forbidden();
+      if (!uuid.test(rotate[1]!)) throw notFound();
+      const value = token();
+      const updated = await tx
+        .update(spectraProjects)
+        .set({ tokenHash: hash(value) })
+        .where(eq(spectraProjects.id, rotate[1]!))
+        .returning({ id: spectraProjects.id });
+      if (!updated.length) throw notFound();
+      return { token: value };
+    }
+    if (path === "/api/builds" && method === "GET") {
+      return {
+        builds: (
+          await tx
+            .select()
+            .from(spectraBuilds)
+            .orderBy(desc(spectraBuilds.createdAt))
+            .limit(100)
+        ).map(buildJSON),
+      };
+    }
+    const detail = /^\/api\/builds\/([^/]+)$/.exec(path);
+    if (detail && method === "GET") {
+      if (!uuid.test(detail[1]!)) throw notFound();
+      const [build] = await tx
+        .select()
+        .from(spectraBuilds)
+        .where(eq(spectraBuilds.id, detail[1]!));
+      if (!build) throw notFound();
+      const shots = await tx
+        .select()
+        .from(spectraScreenshots)
+        .where(eq(spectraScreenshots.buildId, build.id))
+        .orderBy(asc(spectraScreenshots.name), asc(spectraScreenshots.id));
+      return {
+        build: buildJSON(build),
+        screenshots: shots.map(screenshotJSON),
+      };
+    }
+    const image = /^\/api\/screenshots\/([^/]+)\/image$/.exec(path);
+    if (image && method === "GET") {
+      if (!uuid.test(image[1]!)) throw notFound();
+      const kind = getQuery(event).kind ?? "current";
+      if (!["current", "baseline", "diff", "overlay"].includes(String(kind)))
+        throw createError({
+          statusCode: 400,
+          statusMessage: "Invalid image kind",
+        });
+      const [shot] = await tx
+        .select()
+        .from(spectraScreenshots)
+        .where(eq(spectraScreenshots.id, image[1]!));
+      if (!shot) throw notFound();
+      const current = bytes(shot.image);
+      const baseline = bytes(shot.baselineImage);
+      const data =
+        kind === "current"
+          ? current
+          : kind === "baseline"
+            ? baseline
+            : kind === "diff"
+              ? bytes(shot.diffImage)
+              : current && baseline
+                ? overlay(current, baseline)
+                : null;
+      if (!data) throw notFound();
       setHeader(event, "Content-Type", "image/png");
       setHeader(event, "X-Content-Type-Options", "nosniff");
-      return overlay(result.rows[0].image, result.rows[0].baseline_image);
+      return data;
     }
-    const column =
-      kind === "current"
-        ? "image"
-        : kind === "baseline"
-          ? "baseline_image"
-          : kind === "diff"
-            ? "diff_image"
-            : null;
-    if (!column)
-      throw createError({
-        statusCode: 400,
-        statusMessage: "Invalid image kind",
-      });
-    const result = await db().query(
-      `SELECT ${column} AS image FROM spectra_screenshots WHERE id=$1`,
-      [image[1]],
+    const buildDecision = /^\/api\/builds\/([^/]+)\/(approve|reject)$/.exec(
+      path,
     );
-    if (!result.rows[0]?.image) throw notFound();
-    setHeader(event, "Content-Type", "image/png");
-    setHeader(event, "X-Content-Type-Options", "nosniff");
-    return result.rows[0].image as Buffer;
-  }
-  const buildDecision = /^\/api\/builds\/([^/]+)\/(approve|reject)$/.exec(path);
-  const screenshotDecision =
-    /^\/api\/screenshots\/([^/]+)\/(approve|reject)$/.exec(path);
-  if ((buildDecision || screenshotDecision) && method === "POST") {
-    const decision = (buildDecision ?? screenshotDecision)!;
-    if (!uuid.test(decision[1]!)) throw notFound();
-    const approve = decision[2] === "approve";
-    const client = await db().connect();
-    try {
-      await client.query("BEGIN");
-      const initial = await client.query(
-        buildDecision
-          ? "SELECT id,project_id FROM spectra_builds WHERE id=$1"
-          : "SELECT b.id,b.project_id FROM spectra_builds b JOIN spectra_screenshots s ON s.build_id=b.id WHERE s.id=$1",
-        [decision[1]],
-      );
-      if (!initial.rowCount) throw notFound();
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        initial.rows[0].project_id,
-      ]);
-      const build = (
-        await client.query(
-          "SELECT * FROM spectra_builds WHERE id=$1 FOR UPDATE",
-          [initial.rows[0].id],
-        )
-      ).rows[0];
-      const screenshots = await client.query(
-        screenshotDecision
-          ? "SELECT * FROM spectra_screenshots WHERE build_id=$1 AND id=$2"
-          : "SELECT * FROM spectra_screenshots WHERE build_id=$1",
-        screenshotDecision ? [build.id, decision[1]] : [build.id],
-      );
-      const actionable = screenshots.rows.filter(
+    const screenshotDecision =
+      /^\/api\/screenshots\/([^/]+)\/(approve|reject)$/.exec(path);
+    if ((buildDecision || screenshotDecision) && method === "POST") {
+      const decision = (buildDecision ?? screenshotDecision)!;
+      if (!uuid.test(decision[1]!)) throw notFound();
+      const approve = decision[2] === "approve";
+      const [selectedShot] = screenshotDecision
+        ? await tx
+            .select()
+            .from(spectraScreenshots)
+            .where(eq(spectraScreenshots.id, decision[1]!))
+        : [];
+      const [build] = await tx
+        .select()
+        .from(spectraBuilds)
+        .where(
+          eq(
+            spectraBuilds.id,
+            buildDecision
+              ? decision[1]!
+              : (selectedShot?.buildId ?? randomUUID()),
+          ),
+        );
+      if (!build) throw notFound();
+      const shots = await tx
+        .select()
+        .from(spectraScreenshots)
+        .where(
+          screenshotDecision
+            ? and(
+                eq(spectraScreenshots.buildId, build.id),
+                eq(spectraScreenshots.id, decision[1]!),
+              )
+            : eq(spectraScreenshots.buildId, build.id),
+        );
+      const actionable = shots.filter(
         (shot) =>
-          shot.review_status !== "approved" &&
-          (approve || shot.review_status !== "rejected"),
+          shot.reviewStatus !== "approved" &&
+          (approve || shot.reviewStatus !== "rejected"),
       );
       if (approve && actionable.length) {
-        if (buildDecision) {
-          const unknown = await client.query(
-            "SELECT 1 FROM spectra_baselines b WHERE b.project_id=$1 AND b.repository=$2 AND b.branch=ANY($3::text[]) AND NOT b.is_deleted AND NOT (b.screenshot_key = ANY($4::text[])) AND NOT EXISTS (SELECT 1 FROM spectra_baselines t WHERE t.project_id=b.project_id AND t.repository=b.repository AND t.branch=$5 AND t.screenshot_key=b.screenshot_key AND t.is_deleted) LIMIT 1",
-            [
-              build.project_id,
-              build.repository,
-              [build.default_branch, build.branch],
-              screenshots.rows.map((shot) => shot.screenshot_key),
-              build.branch,
-            ],
+        const baselines = await tx
+          .select()
+          .from(spectraBaselines)
+          .where(
+            and(
+              eq(spectraBaselines.projectId, build.projectId),
+              eq(spectraBaselines.repository, build.repository),
+              inArray(spectraBaselines.branch, [
+                build.defaultBranch,
+                build.branch,
+              ]),
+            ),
           );
-          if (unknown.rowCount)
-            throw createError({
-              statusCode: 409,
-              statusMessage:
-                "Baseline changed since this build; recapture before approval",
-            });
-        }
-        for (const shot of actionable) {
-          const current = await client.query(
-            "SELECT id,branch FROM spectra_baselines WHERE project_id=$1 AND repository=$2 AND branch=ANY($3::text[]) AND screenshot_key=$4",
-            [
-              build.project_id,
-              build.repository,
-              [build.default_branch, build.branch],
-              shot.screenshot_key,
-            ],
-          );
-          const ref =
-            current.rows.find((row) => row.branch === build.default_branch)
-              ?.id ?? null;
-          const target =
-            current.rows.find((row) => row.branch === build.branch)?.id ?? null;
-          if (
-            ref !== shot.reference_baseline_id ||
-            target !== shot.target_baseline_id
+        if (
+          buildDecision &&
+          baselines.some(
+            (baseline) =>
+              !baseline.isDeleted &&
+              !shots.some(
+                (shot) => shot.screenshotKey === baseline.screenshotKey,
+              ) &&
+              !baselines.some(
+                (target) =>
+                  target.branch === build.branch &&
+                  target.screenshotKey === baseline.screenshotKey &&
+                  target.isDeleted,
+              ),
           )
-            throw createError({
-              statusCode: 409,
-              statusMessage:
-                "Baseline changed since this build; recapture before approval",
-            });
+        )
+          throw stale();
+        for (const shot of actionable) {
+          const reference =
+            baselines.find(
+              (baseline) =>
+                baseline.branch === build.defaultBranch &&
+                baseline.screenshotKey === shot.screenshotKey,
+            )?.id ?? null;
+          const target =
+            baselines.find(
+              (baseline) =>
+                baseline.branch === build.branch &&
+                baseline.screenshotKey === shot.screenshotKey,
+            )?.id ?? null;
+          if (
+            reference !== shot.referenceBaselineId ||
+            target !== shot.targetBaselineId
+          )
+            throw stale();
         }
         for (const shot of actionable) {
-          if (shot.status === "removed") {
-            await client.query(
-              "INSERT INTO spectra_baselines (id,project_id,repository,branch,screenshot_key,name,image,is_deleted) VALUES ($1,$2,$3,$4,$5,$6,NULL,true) ON CONFLICT (project_id,repository,branch,screenshot_key) DO UPDATE SET id=EXCLUDED.id,name=EXCLUDED.name,image=NULL,is_deleted=true",
-              [
-                randomUUID(),
-                build.project_id,
-                build.repository,
-                build.branch,
-                shot.screenshot_key,
-                shot.name,
+          const values = {
+            id: randomUUID(),
+            projectId: build.projectId,
+            repository: build.repository,
+            branch: build.branch,
+            screenshotKey: shot.screenshotKey,
+            name: shot.name,
+            image: shot.status === "removed" ? null : shot.image,
+            isDeleted: shot.status === "removed",
+          };
+          await tx
+            .insert(spectraBaselines)
+            .values(values)
+            .onConflictDoUpdate({
+              target: [
+                spectraBaselines.projectId,
+                spectraBaselines.repository,
+                spectraBaselines.branch,
+                spectraBaselines.screenshotKey,
               ],
-            );
-          } else {
-            await client.query(
-              "INSERT INTO spectra_baselines (id,project_id,repository,branch,screenshot_key,name,image) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (project_id,repository,branch,screenshot_key) DO UPDATE SET id=EXCLUDED.id,name=EXCLUDED.name,image=EXCLUDED.image,is_deleted=false",
-              [
-                randomUUID(),
-                build.project_id,
-                build.repository,
-                build.branch,
-                shot.screenshot_key,
-                shot.name,
-                shot.image,
-              ],
-            );
-          }
+              set: {
+                id: values.id,
+                name: values.name,
+                image: values.image,
+                isDeleted: values.isDeleted,
+              },
+            });
         }
       }
       if (actionable.length)
-        await client.query(
-          "UPDATE spectra_screenshots SET review_status=$1 WHERE id=ANY($2::uuid[])",
-          [
-            approve ? "approved" : "rejected",
-            actionable.map((shot) => shot.id),
-          ],
-        );
-      const counts = (
-        await client.query(
-          "SELECT count(*) FILTER (WHERE review_status='pending')::int AS pending, count(*) FILTER (WHERE review_status='rejected')::int AS rejected FROM spectra_screenshots WHERE build_id=$1",
-          [build.id],
-        )
-      ).rows[0];
-      build.status = counts.pending
-        ? build.change_status
-        : counts.rejected
+        await tx
+          .update(spectraScreenshots)
+          .set({ reviewStatus: approve ? "approved" : "rejected" })
+          .where(
+            inArray(
+              spectraScreenshots.id,
+              actionable.map((shot) => shot.id),
+            ),
+          );
+      const all = await tx
+        .select({ reviewStatus: spectraScreenshots.reviewStatus })
+        .from(spectraScreenshots)
+        .where(eq(spectraScreenshots.buildId, build.id));
+      build.status = all.some((shot) => shot.reviewStatus === "pending")
+        ? build.changeStatus
+        : all.some((shot) => shot.reviewStatus === "rejected")
           ? "rejected"
           : "approved";
-      await client.query("UPDATE spectra_builds SET status=$1 WHERE id=$2", [
-        build.status,
-        build.id,
-      ]);
-      await client.query("COMMIT");
-      void publish(build.id);
-      return { build: buildJSON(build) };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
+      await tx
+        .update(spectraBuilds)
+        .set({ status: build.status })
+        .where(eq(spectraBuilds.id, build.id));
+      return { build: buildJSON(build), publishId: build.id };
     }
+    throw notFound();
+  });
+  if ("publishId" in outcome && typeof outcome.publishId === "string") {
+    void publish(outcome.publishId);
+    return { build: outcome.build };
   }
-  throw notFound();
+  return outcome;
 });

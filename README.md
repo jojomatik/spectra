@@ -1,20 +1,16 @@
 # Spectra
 
 Spectra is a self-hosted visual regression testing application built on Nuxt,
-Vue, Vuetify and PostgreSQL. Chromium runs in CI, not on the Spectra server.
-Screenshot images and build history are stored in PostgreSQL.
-This first version uses parameterized SQL and PostgreSQL image columns
-directly; it does not yet provide a pluggable image-storage backend.
+Vue, Vuetify and embedded PGlite. Chromium runs in CI, not on the Spectra
+server. Screenshot images and build history are stored in the PGlite database.
 
 ## Deployment
 
 Install Docker Compose, copy `.env.example` to `.env`, and set the variables:
 
-- Generate `POSTGRES_PASSWORD` with `openssl rand -hex 32`. Use hexadecimal
-  characters so it can also be used in the database URL.
 - Set a unique administrator username and password (at least 12 characters).
-  They initialize the single administrator on first login; changing these
-  environment variables afterwards does not change the stored account.
+  They bootstrap the first administrator in a new database; changing these
+  environment variables later does not change the stored account.
 - Set `SPECTRA_PUBLIC_ORIGIN` to the external origin, e.g.
   `https://spectra.example.com`. Terminate HTTPS at a reverse proxy and forward
   it to `127.0.0.1:3000`. Keep `SPECTRA_SECURE_COOKIE=true` in production.
@@ -22,12 +18,41 @@ Install Docker Compose, copy `.env.example` to `.env`, and set the variables:
   `openssl rand -base64 32`. Keep this key stable and back it up securely;
   without it the stored GitHub private key cannot be recovered.
 
+This PGlite migration requires a new, empty database directory on first
+startup. The application initializes its schema automatically. Existing
+PostgreSQL data is not imported: take and verify a separate backup before
+switching, and do not point PGlite at a PostgreSQL data directory. Compose
+mounts the persistent `spectra-pglite` volume at `/app/.data/spectra`.
+
 Run `docker compose up -d --build`, then sign in with the administrator
-credentials. The migration service applies the SQL files before starting the
-application. The `spectra-db` volume contains persistent database data; back
-it up regularly along with the encryption key. Restrict access to `.env`, the
-database, and backups. For local HTTP development only, set
-`SPECTRA_SECURE_COOKIE=false` and use `http://127.0.0.1:3000` as the origin.
+credentials. Spectra has `admin` and `user` account roles; admins manage
+accounts, projects, and GitHub settings, while project data access is limited
+to project members. Back up the database volume regularly and keep the
+GitHub encryption key with the backup: without the same key the stored GitHub
+private key cannot be recovered. Restrict access to `.env` and backups.
+
+For a consistent backup, stop writes and archive the PGlite data directory:
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps --entrypoint tar app \
+  -C /app/.data -czf - spectra > "spectra-pglite-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+docker compose start app
+```
+
+Keep the archive and `.env` (including `SPECTRA_GITHUB_ENCRYPTION_KEY`) in
+secure storage. To restore, stop the application, ensure the persistent volume
+contains no existing database, and extract the archive into `/app/.data`:
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps --entrypoint tar app \
+  -C /app/.data -xzf - < spectra-pglite-backup.tar.gz
+docker compose start app
+```
+
+For local HTTP development only, set `SPECTRA_SECURE_COOKIE=false` and use
+`http://127.0.0.1:3000` as the origin.
 
 Create a project under **Projects** and copy its token immediately; it is not
 shown again. Rotate it under **Settings** if it is lost or compromised. Store
@@ -90,8 +115,8 @@ default-branch setting in the project UI.
    are desired, and bind the project to this repository in **Settings**.
 3. Enable `.github/workflows/spectra.yml` and run it on the default branch to
    establish the initial baseline. It builds an isolated Spectra application
-   and database, captures its Storybook and configured pages, and uploads them
-   to the deployed instance.
+   with an in-memory PGlite database, captures its Storybook and configured
+   pages, and uploads them to the deployed instance.
 4. Subsequent default-branch and same-repository pull request builds use the
    same capture and review path. Review differences in the deployed instance.
 
@@ -137,13 +162,11 @@ login, not general-purpose browser automation.
 ## Development
 
 Use Node 26.13 or later and Yarn Classic: `yarn install --frozen-lockfile`,
-`yarn dev`, `yarn lint`, `yarn build`, and `yarn build-storybook`.
-Configure PostgreSQL and apply the SQL migrations before using the server.
-For `yarn test`, install Chromium with `yarn playwright install chromium` and
-set `DATABASE_URL` to a **disposable** PostgreSQL database with the migrations
-applied. The integration tests create and modify data in that database.
-Set `SPECTRA_GITHUB_TEST_DATABASE_URL` to a second migrated disposable database
-to include the GitHub integration test.
+`yarn dev`, `yarn lint`, `yarn build`, and `yarn build-storybook`. The server
+initializes PGlite and applies its schema migrations automatically. For
+`yarn test`, install Chromium with `yarn playwright install chromium` and run
+`yarn test`; the tests use an in-memory PGlite database and need no database
+service or configuration.
 
 The template's Chromatic workflow and command are not used. Chromatic remains
 a transitive dependency of the inherited `@jojomatik/nuxt-bundle`; replacing
@@ -152,7 +175,7 @@ that bundle would also replace the existing Nuxt design foundation.
 ## Dependency decisions
 
 The following snapshot was checked in December 2026; issue and star counts
-change. The packages avoid maintaining a browser, PostgreSQL protocol, image
+change. The packages avoid maintaining a browser, database engine, image
 codec, parser, or comparison engine in this project.
 
 - [Playwright](https://github.com/microsoft/playwright), Apache-2.0, ~103k
@@ -164,8 +187,9 @@ codec, parser, or comparison engine in this project.
 - [pngjs](https://github.com/pngjs/pngjs), MIT, ~750 stars and 52 open issues,
   last release in 2023 and last repository push in 2024. It is a small pure-JS
   PNG codec (~650 KB unpacked), but its maintenance inactivity is a risk.
-- [node-postgres](https://github.com/brianc/node-postgres), MIT, ~13k stars,
-  613 open issues, active 2026 releases; it is a small PostgreSQL driver.
+- [PGlite](https://github.com/electric-sql/pglite), Apache-2.0, embeds
+  PostgreSQL in the application process and persists its data in the mounted
+  volume; the server does not need a separate database service.
 - [yaml](https://github.com/eemeli/yaml), ISC, ~1.7k stars, 58 open issues,
   and [Zod](https://github.com/colinhacks/zod), MIT, ~45k stars, 164 open
   issues, both active in 2026, provide parsing and schema validation.

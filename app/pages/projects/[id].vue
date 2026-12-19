@@ -11,14 +11,19 @@
           Review visual changes and manage your project's builds.
         </p>
       </div>
-      <NuxtLink :to="localePath('/settings')" class="button-secondary"
+      <NuxtLink
+        v-if="isAdmin && project"
+        :to="localePath('/settings')"
+        class="button-secondary"
         >⚙ Project settings</NuxtLink
       >
     </div>
     <div v-if="error" class="error-message" role="alert">
       Could not load this project. Please try again.
     </div>
-    <div v-else-if="!project" class="panel empty">Project not found.</div>
+    <div v-else-if="!project" class="panel empty">
+      Project not found or you do not have access.
+    </div>
     <template v-else
       ><div class="section-title">
         <h2>Builds</h2>
@@ -33,10 +38,12 @@
 </template>
 
 <script setup lang="ts">
-import type { Build, Project } from "~/lib/auth";
+import type { Build, Project, SessionUser } from "~/lib/auth";
 useHead({ title: "Project" });
 const route = useRoute();
 const localePath = useLocalePath();
+const user = useState<SessionUser | null>("session-user", () => null);
+const isAdmin = computed(() => user.value?.role === "admin");
 const { data: projectData, error: projectError } = await useFetch<{
   projects: Project[];
 }>("/api/projects");

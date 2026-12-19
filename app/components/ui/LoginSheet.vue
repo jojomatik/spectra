@@ -32,11 +32,11 @@ async function onLogin() {
     });
     useState<SessionUser | null>("session-user", () => null).value =
       session.user;
-    password.value = "";
     emit("login");
   } catch {
     error.value = "Unable to sign in. Please check your credentials.";
   } finally {
+    password.value = "";
     loading.value = false;
   }
 }

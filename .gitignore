@@ -1,4 +1,6 @@
 node_modules
+.data
+spectra-pglite-*.tar.gz
 *.log
 .nuxt
 nuxt.d.ts

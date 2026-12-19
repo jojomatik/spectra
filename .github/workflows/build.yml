@@ -9,20 +9,6 @@ jobs:
   yarn_build:
     name: Build
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: spectra
-          POSTGRES_PASSWORD: local-ci-only
-          POSTGRES_DB: spectra
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U spectra -d spectra"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,19 +31,9 @@ jobs:
         run: yarn build
       - name: Lint
         run: yarn lint
-      - name: Initialize test database
-        run: |
-          docker exec "${{ job.services.postgres.id }}" createdb -U spectra spectra_github_test
-          for migration in database/migrations/*.sql; do
-            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U spectra -d spectra < "$migration"
-            docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U spectra -d spectra_github_test < "$migration"
-          done
       - name: Install Chromium
         run: yarn playwright install --with-deps chromium
       - name: Test
         env:
-          DATABASE_URL: "postgresql://127.0.0.1:5432/spectra"
-          SPECTRA_GITHUB_TEST_DATABASE_URL: "postgresql://127.0.0.1:5432/spectra_github_test"
-          PGUSER: spectra
-          PGPASSWORD: local-ci-only
+          PGLITE_DATA_DIR: ":memory:"
         run: yarn test

@@ -1,5 +1,19 @@
-import { createError, defineEventHandler, getMethod, setHeader } from "h3";
-import { db, checkOrigin, jsonBody, requireSession } from "../../utils/spectra";
+import { asc, eq, inArray } from "drizzle-orm";
+import {
+  createError,
+  defineEventHandler,
+  getCookie,
+  getMethod,
+  setHeader,
+} from "h3";
+import { checkOrigin, jsonBody } from "../../utils/spectra";
+import { findAuthSession } from "../../utils/auth";
+import { initializeDatabase, withSessionIdentity } from "../../utils/database";
+import {
+  spectraGithubRepositoryBindings,
+  spectraGithubSettings,
+  spectraProjects,
+} from "../../database/schema";
 import { encryptPrivateKey, validatePrivateKey } from "../../github/crypto";
 import { githubRepository } from "../../github/repository";
 
@@ -52,32 +66,47 @@ export default defineEventHandler(async (event) => {
   setHeader(event, "Cache-Control", "no-store");
   const method = getMethod(event);
   if (method !== "GET") checkOrigin(event);
-  await requireSession(event);
+  const { database } = await initializeDatabase();
+  const user = await findAuthSession(
+    database,
+    getCookie(event, "spectra_session") ?? "",
+  );
+  if (!user)
+    throw createError({
+      statusCode: 401,
+      statusMessage: "Authentication required",
+    });
+  if (user.role !== "admin")
+    throw createError({
+      statusCode: 403,
+      statusMessage: "Admin access required",
+    });
   if (method === "GET") {
-    const result = await db().query(
-      "SELECT app_id, installation_id FROM spectra_github_settings WHERE singleton = true",
-    );
-    const row = result.rows[0];
-    const bindings = row
-      ? (
-          await db().query(
-            'SELECT project_id AS "projectId", repository FROM spectra_github_repository_bindings ORDER BY project_id',
-          )
-        ).rows
-      : [];
-    return row
-      ? {
-          configured: true,
-          appId: row.app_id,
-          installationId: row.installation_id,
-          bindings,
-        }
-      : { configured: false, bindings: [] };
+    return withSessionIdentity(database, user.id, async (tx) => {
+      const [row] = await tx
+        .select({
+          appId: spectraGithubSettings.appId,
+          installationId: spectraGithubSettings.installationId,
+        })
+        .from(spectraGithubSettings);
+      const bindings = row
+        ? await tx
+            .select({
+              projectId: spectraGithubRepositoryBindings.projectId,
+              repository: spectraGithubRepositoryBindings.repository,
+            })
+            .from(spectraGithubRepositoryBindings)
+            .orderBy(asc(spectraGithubRepositoryBindings.projectId))
+        : [];
+      return row
+        ? { configured: true, ...row, bindings }
+        : { configured: false, bindings: [] };
+    });
   }
   if (method === "DELETE") {
-    await db().query(
-      "DELETE FROM spectra_github_settings WHERE singleton = true",
-    );
+    await withSessionIdentity(database, user.id, async (tx) => {
+      await tx.delete(spectraGithubSettings);
+    });
     return { configured: false };
   }
   if (method === "PUT") {
@@ -109,59 +138,62 @@ export default defineEventHandler(async (event) => {
         });
       }
     }
-    const client = await db().connect();
-    try {
-      await client.query("BEGIN");
+    return withSessionIdentity(database, user.id, async (tx) => {
       if (encrypted) {
-        await client.query(
-          "INSERT INTO spectra_github_settings (singleton,app_id,installation_id,private_key_encrypted) VALUES (true,$1,$2,$3) ON CONFLICT (singleton) DO UPDATE SET app_id=EXCLUDED.app_id, installation_id=EXCLUDED.installation_id, private_key_encrypted=EXCLUDED.private_key_encrypted",
-          [appId, installationId, encrypted],
-        );
+        await tx
+          .insert(spectraGithubSettings)
+          .values({ appId, installationId, privateKeyEncrypted: encrypted })
+          .onConflictDoUpdate({
+            target: spectraGithubSettings.singleton,
+            set: { appId, installationId, privateKeyEncrypted: encrypted },
+          });
       } else {
-        const result = await client.query(
-          "UPDATE spectra_github_settings SET app_id=$1, installation_id=$2 WHERE singleton=true",
-          [appId, installationId],
-        );
-        if (!result.rowCount)
+        const result = await tx
+          .update(spectraGithubSettings)
+          .set({ appId, installationId })
+          .where(eq(spectraGithubSettings.singleton, true))
+          .returning({ singleton: spectraGithubSettings.singleton });
+        if (!result.length)
           throw createError({
             statusCode: 400,
             statusMessage: "A private key is required",
           });
       }
       if (bindings) {
-        const projects = await client.query(
-          "SELECT id FROM spectra_projects WHERE id = ANY($1::uuid[]) FOR KEY SHARE",
-          [bindings.map((binding) => binding.projectId)],
-        );
-        if (projects.rowCount !== bindings.length)
+        const projects = bindings.length
+          ? await tx
+              .select({ id: spectraProjects.id })
+              .from(spectraProjects)
+              .where(
+                inArray(
+                  spectraProjects.id,
+                  bindings.map((binding) => binding.projectId),
+                ),
+              )
+          : [];
+        if (projects.length !== bindings.length)
           throw createError({
             statusCode: 400,
             statusMessage: "Unknown project in repository bindings",
           });
-        await client.query("DELETE FROM spectra_github_repository_bindings");
-        for (const binding of bindings) {
-          await client.query(
-            "INSERT INTO spectra_github_repository_bindings (project_id,repository) VALUES ($1,$2)",
-            [binding.projectId, binding.repository],
-          );
-        }
+        await tx.delete(spectraGithubRepositoryBindings);
+        if (bindings.length)
+          await tx.insert(spectraGithubRepositoryBindings).values(bindings);
       }
-      const current = await client.query(
-        'SELECT project_id AS "projectId", repository FROM spectra_github_repository_bindings ORDER BY project_id',
-      );
-      await client.query("COMMIT");
+      const current = await tx
+        .select({
+          projectId: spectraGithubRepositoryBindings.projectId,
+          repository: spectraGithubRepositoryBindings.repository,
+        })
+        .from(spectraGithubRepositoryBindings)
+        .orderBy(asc(spectraGithubRepositoryBindings.projectId));
       return {
         configured: true,
         appId,
         installationId,
-        bindings: current.rows,
+        bindings: current,
       };
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
   throw createError({ statusCode: 405, statusMessage: "Method not allowed" });
 });

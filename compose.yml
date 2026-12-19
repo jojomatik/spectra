@@ -1,40 +1,10 @@
 services:
-  db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_USER: spectra
-      POSTGRES_DB: spectra
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - spectra-db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U spectra -d spectra"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-  migrate:
-    image: postgres:17-alpine
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      PGHOST: db
-      PGUSER: spectra
-      PGDATABASE: spectra
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    volumes:
-      - ./database/migrations:/migrations:ro
-    command: ["sh", "-ec", "for migration in /migrations/*.sql; do psql -v ON_ERROR_STOP=1 -f \"$$migration\"; done"]
-    restart: "no"
-
   app:
     build: .
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
+    volumes:
+      - spectra-pglite:/app/.data/spectra
     environment:
-      DATABASE_URL: postgresql://spectra:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/spectra
+      PGLITE_DATA_DIR: /app/.data/spectra
       SPECTRA_ADMIN_USERNAME: ${SPECTRA_ADMIN_USERNAME:?Set SPECTRA_ADMIN_USERNAME in .env}
       SPECTRA_ADMIN_PASSWORD: ${SPECTRA_ADMIN_PASSWORD:?Set SPECTRA_ADMIN_PASSWORD in .env}
       SPECTRA_PUBLIC_ORIGIN: ${SPECTRA_PUBLIC_ORIGIN:?Set SPECTRA_PUBLIC_ORIGIN in .env}
@@ -45,4 +15,4 @@ services:
     restart: unless-stopped
 
 volumes:
-  spectra-db:
+  spectra-pglite:

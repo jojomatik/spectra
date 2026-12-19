@@ -1,79 +1,18 @@
-import {
-  createHash,
-  randomBytes,
-  randomUUID,
-  scrypt as scryptCallback,
-  timingSafeEqual,
-} from "node:crypto";
-import { promisify } from "node:util";
-import pg from "pg";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { PNG } from "pngjs";
 import pixelmatch from "pixelmatch";
 import {
   createError,
-  getCookie,
   getHeader,
   getRequestURL,
   setCookie,
   type H3Event,
 } from "h3";
 
-const scrypt = promisify(scryptCallback);
-const { Pool } = pg;
-let pool: pg.Pool | undefined;
-
-export function db(): pg.Pool {
-  if (!process.env.DATABASE_URL)
-    throw createError({
-      statusCode: 503,
-      statusMessage: "DATABASE_URL is not configured",
-    });
-  return (pool ??= new Pool({ connectionString: process.env.DATABASE_URL }));
-}
-
 export const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 export const token = () => randomBytes(32).toString("base64url");
 export { randomUUID };
-
-export async function bootstrap(): Promise<void> {
-  if (
-    (await db().query("SELECT 1 FROM spectra_admin WHERE singleton = true"))
-      .rowCount
-  )
-    return;
-  const username = process.env.SPECTRA_ADMIN_USERNAME;
-  const password = process.env.SPECTRA_ADMIN_PASSWORD;
-  if (
-    !username ||
-    username.length > 200 ||
-    !password ||
-    password.length < 12 ||
-    password.length > 1024
-  ) {
-    throw createError({
-      statusCode: 503,
-      statusMessage:
-        "Admin bootstrap requires a username and a password of 12-1024 characters",
-    });
-  }
-  const salt = randomBytes(16).toString("hex");
-  const key = (await scrypt(password, salt, 64)) as Buffer;
-  await db().query(
-    "INSERT INTO spectra_admin (singleton, username, password_hash) VALUES (true, $1, $2) ON CONFLICT (singleton) DO NOTHING",
-    [username, `${salt}:${key.toString("hex")}`],
-  );
-}
-
-export async function checkPassword(
-  password: string,
-  stored: string,
-): Promise<boolean> {
-  const [salt, encoded] = stored.split(":");
-  if (!salt || !encoded || !/^[a-f0-9]{128}$/.test(encoded)) return false;
-  const actual = (await scrypt(password, salt, 64)) as Buffer;
-  return timingSafeEqual(actual, Buffer.from(encoded, "hex"));
-}
 
 export function sessionCookie(
   event: H3Event,
@@ -87,25 +26,6 @@ export function sessionCookie(
     path: "/",
     maxAge,
   });
-}
-
-export async function requireSession(event: H3Event): Promise<string> {
-  const value = getCookie(event, "spectra_session");
-  if (!value || !/^[\w-]{43}$/.test(value))
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Authentication required",
-    });
-  const result = await db().query(
-    "SELECT a.username FROM spectra_sessions s CROSS JOIN spectra_admin a WHERE s.token_hash = $1 AND s.expires_at > now() AND a.singleton = true",
-    [hash(value)],
-  );
-  if (!result.rowCount)
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Authentication required",
-    });
-  return result.rows[0].username as string;
 }
 
 export function checkOrigin(event: H3Event): void {

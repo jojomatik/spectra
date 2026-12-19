@@ -21,7 +21,11 @@
           <span class="avatar">{{ user?.username?.charAt(0) || "U" }}</span>
           <div>
             {{ user?.username }}
-            <div class="muted small">Workspace member</div>
+            <div class="muted small">
+              {{
+                user?.role === "admin" ? "Administrator" : "Workspace member"
+              }}
+            </div>
           </div>
         </div>
         <button

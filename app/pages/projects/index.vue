@@ -6,7 +6,11 @@
         <h1 style="margin-top: 8px">Projects</h1>
         <p class="subtitle">All your visual testing projects in one place.</p>
       </div>
-      <button class="button-primary" @click="showForm = !showForm">
+      <button
+        v-if="isAdmin"
+        class="button-primary"
+        @click="showForm = !showForm"
+      >
         ＋ New project
       </button>
     </div>
@@ -14,7 +18,7 @@
       {{ actionError || "Could not load projects. Please try again." }}
     </div>
     <form
-      v-if="showForm"
+      v-if="isAdmin && showForm"
       class="panel create-form"
       @submit.prevent="createProject"
     >
@@ -43,7 +47,7 @@
         </button>
       </div>
     </form>
-    <div v-if="newToken" class="panel token-panel" role="status">
+    <div v-if="isAdmin && newToken" class="panel token-panel" role="status">
       <h2>Your project token</h2>
       <p class="subtitle">Copy this token now. It will not be shown again.</p>
       <code class="token">{{ newToken }}</code><button
@@ -62,13 +66,17 @@
     </div>
     <div class="section-title">
       <div>
-        <h2>All projects</h2>
+        <h2>{{ isAdmin ? "All projects" : "Your projects" }}</h2>
         <p class="subtitle">Select a project to see its builds.</p>
       </div>
       <span class="small muted">{{ projects.length }} projects</span>
     </div>
-    <div v-if="!projects.length" class="panel empty">
-      No projects yet. Create one to get started.
+    <div v-if="!error && !projects.length" class="panel empty">
+      {{
+        isAdmin
+          ? "No projects yet. Create one to get started."
+          : "No projects are available to you yet."
+      }}
     </div>
     <div v-else class="project-grid">
       <NuxtLink
@@ -91,9 +99,11 @@
 </template>
 
 <script setup lang="ts">
-import type { Project } from "~/lib/auth";
+import type { Project, SessionUser } from "~/lib/auth";
 useHead({ title: "Projects" });
 const localePath = useLocalePath();
+const user = useState<SessionUser | null>("session-user", () => null);
+const isAdmin = computed(() => user.value?.role === "admin");
 const { data, error, refresh } = await useFetch<{ projects: Project[] }>(
   "/api/projects",
 );

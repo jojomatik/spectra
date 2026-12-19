@@ -15,37 +15,39 @@
     <div v-if="error" class="error-message" role="alert">
       Could not load your workspace. Please refresh and try again.
     </div>
-    <div class="stats">
-      <div class="panel stat">
-        <div class="stat-icon purple">◫</div>
-        <div>
-          <div class="stat-label">Total projects</div>
-          <div class="stat-value">{{ projects.length }}</div>
+    <template v-else>
+      <div class="stats">
+        <div class="panel stat">
+          <div class="stat-icon purple">◫</div>
+          <div>
+            <div class="stat-label">Total projects</div>
+            <div class="stat-value">{{ projects.length }}</div>
+          </div>
+        </div>
+        <div class="panel stat">
+          <div class="stat-icon orange">◷</div>
+          <div>
+            <div class="stat-label">Needs review</div>
+            <div class="stat-value">{{ changedCount }}</div>
+          </div>
+        </div>
+        <div class="panel stat">
+          <div class="stat-icon green">✓</div>
+          <div>
+            <div class="stat-label">Approved builds</div>
+            <div class="stat-value">{{ approvedCount }}</div>
+          </div>
         </div>
       </div>
-      <div class="panel stat">
-        <div class="stat-icon orange">◷</div>
+      <div class="section-title">
         <div>
-          <div class="stat-label">Needs review</div>
-          <div class="stat-value">{{ changedCount }}</div>
+          <h2>Recent builds</h2>
+          <p class="subtitle">The latest activity across your projects.</p>
         </div>
+        <span class="small muted">{{ builds.length }} total</span>
       </div>
-      <div class="panel stat">
-        <div class="stat-icon green">✓</div>
-        <div>
-          <div class="stat-label">Approved builds</div>
-          <div class="stat-value">{{ approvedCount }}</div>
-        </div>
-      </div>
-    </div>
-    <div class="section-title">
-      <div>
-        <h2>Recent builds</h2>
-        <p class="subtitle">The latest activity across your projects.</p>
-      </div>
-      <span class="small muted">{{ builds.length }} total</span>
-    </div>
-    <BuildTable :builds="builds" :projects="projects" @updated="refresh" />
+      <BuildTable :builds="builds" :projects="projects" @updated="refresh" />
+    </template>
   </AppShell>
 </template>
 

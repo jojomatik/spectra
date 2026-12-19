@@ -61,12 +61,12 @@ async function submit() {
     });
     useState<SessionUser | null>("session-user", () => null).value =
       session.user;
-    password.value = "";
     await navigateTo(localePath("/"));
   } catch {
     error.value =
       "Unable to sign in. Please check your credentials and try again.";
   } finally {
+    password.value = "";
     loading.value = false;
   }
 }
