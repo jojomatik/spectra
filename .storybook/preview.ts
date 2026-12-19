@@ -1,4 +1,5 @@
 import "@fontsource/roboto/400.css";
+import "../app/assets/style/main.scss";
 
 import themeLocaleDecorator, {
   DEFAULT_THEME,

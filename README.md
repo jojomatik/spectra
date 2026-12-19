@@ -18,11 +18,10 @@ Install Docker Compose, copy `.env.example` to `.env`, and set the variables:
   `openssl rand -base64 32`. Keep this key stable and back it up securely;
   without it the stored GitHub private key cannot be recovered.
 
-This PGlite migration requires a new, empty database directory on first
-startup. The application initializes its schema automatically. Existing
-PostgreSQL data is not imported: take and verify a separate backup before
-switching, and do not point PGlite at a PostgreSQL data directory. Compose
-mounts the persistent `spectra-pglite` volume at `/app/.data/spectra`.
+The application initializes its PGlite schema automatically. Compose mounts
+the persistent `spectra-pglite` volume at `/app/.data/spectra`. The Docker
+image builds on Debian and runs as the non-root `node` user on Alpine; Chromium
+is only needed by the capture client, not the server.
 
 Run `docker compose up -d --build`, then sign in with the administrator
 credentials. Spectra has `admin` and `user` account roles; admins manage
@@ -63,6 +62,25 @@ encrypted and uses the Checks API to report builds for explicitly configured
 project-to-`owner/repository` bindings. Failed check requests are retried from
 a database queue, though enqueueing is not atomic with the build transaction
 and an ambiguous GitHub timeout can result in duplicate checks.
+
+### Vercel feasibility
+
+Nuxt supports deployment to Vercel through Nitro's Vercel preset
+([Nuxt deployment guide](https://nuxt.com/deploy/vercel)), but the current
+Spectra application is not suitable for durable Vercel serverless deployment.
+PGlite stores its database in the local filesystem, which is not durable or
+shared across function instances; in-memory mode also loses data.
+The in-process GitHub check retry timer likewise cannot be relied on in
+short-lived functions.
+
+A future deployment would need a managed, persistent database and an explicit
+migration of the PGlite data and Drizzle integration, including transactions,
+roles and row-level security. It would also need a durable, concurrency-safe
+replacement for the retry worker and validation of serverless compatibility.
+Vercel Functions limit request and response bodies to
+[4.5 MB](https://vercel.com/docs/functions/limitations), below Spectra's
+25 MB upload limit. Supporting larger captures would require a redesigned
+upload path, such as direct uploads to object storage, or lower limits.
 
 ## Configuration
 
@@ -198,9 +216,13 @@ initializes PGlite and applies its schema migrations automatically. For
 `yarn test`, install Chromium with `yarn playwright install chromium` and run
 `yarn test`; the tests use an in-memory PGlite database and need no database
 service or configuration. `yarn test:coverage` also writes
-`coverage/lcov.info`. `yarn test:capture-package` packs and installs the CLI
-in a separate local consumer, then exercises a real browser capture; it needs
-network access for npm dependencies and an installed Chromium.
+`coverage/lcov.info` and `coverage/unit/lcov.info`. Component and config unit
+tests run with `yarn test:unit` (also included in `yarn test`). Storybook
+stories under `stories/` document representative password-input and build-table
+states; use `yarn storybook` to inspect them locally. `yarn test:capture-package`
+packs and installs the CLI in a separate local consumer, then exercises a real
+browser capture; it needs network access for npm dependencies and an installed
+Chromium.
 
 The template's Chromatic workflow and command are not used. Chromatic remains
 a transitive dependency of the inherited `@jojomatik/nuxt-bundle`; replacing

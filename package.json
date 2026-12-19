@@ -5,8 +5,9 @@
     "build": "nuxi build",
     "start": "node .output/server/index.mjs",
     "lint": "eslint . --max-warnings 0",
-    "test": "node --import tsx --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts",
-    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts",
+    "test": "node --import tsx --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts && yarn test:unit",
+    "test:unit": "vitest run --coverage --coverage.reporter=lcov --coverage.reportsDirectory=coverage/unit",
+    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts && yarn test:unit",
     "test:capture-package": "node capture/package.integration.mjs",
     "semantic-release": "semantic-release",
     "storybook": "storybook dev -p 6006",
@@ -28,9 +29,14 @@
   "devDependencies": {
     "@jojomatik/spectra-capture": "file:./capture",
     "@types/pngjs": "6.0.5",
+    "@vitejs/plugin-vue": "6.1.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "@vue/test-utils": "2.6.0",
     "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",
+    "happy-dom": "21.0.4",
     "vite": "8.4.3",
+    "vitest": "5.1.2",
     "vue-tsc": "3.4.3"
   },
   "version": "2.0.4-beta.3"

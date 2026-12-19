@@ -14,14 +14,24 @@ a {
 button {
   font: inherit;
 }
-.v-btn {
+.v-application .v-btn {
   letter-spacing: normal;
   text-transform: none;
 }
-.v-btn.nav-link {
+.v-application .v-btn.nav-link {
   justify-content: flex-start;
   height: auto;
   min-width: 0;
+  color: #77788d;
+}
+.v-application .v-btn.nav-link.v-btn--active,
+.v-application .v-btn.nav-link:hover {
+  background: #f0edff;
+  color: #7053dc;
+}
+.v-application .v-card.panel {
+  background: #fff;
+  border: 1px solid #ececf4;
 }
 .v-btn.screenshot-item {
   height: auto;

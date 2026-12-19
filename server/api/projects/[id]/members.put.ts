@@ -20,7 +20,7 @@ import { z } from "zod";
 export default defineEventHandler(async (event) => {
   const { database, user } = await session(event, true);
   admin(user);
-  const id = param(event);
+  const id = await param(event);
   const data = await body(
     event,
     64000,

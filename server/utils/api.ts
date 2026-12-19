@@ -1,10 +1,17 @@
-import { createError, getCookie, setHeader } from "h3";
+import {
+  createError,
+  getCookie,
+  getHeader,
+  getValidatedRouterParams,
+  readValidatedBody,
+  setHeader,
+} from "h3";
 import type { H3Event } from "h3";
 import { z } from "zod";
 import type { spectraBuilds, spectraScreenshots } from "../database/schema";
 import { initializeDatabase } from "./database";
 import { findAuthSession } from "./auth";
-import { checkOrigin, jsonBody } from "./spectra";
+import { checkOrigin } from "./spectra";
 import { publishBuildCheck } from "../github/checks";
 
 export const notFound = () =>
@@ -27,23 +34,81 @@ export const textSchema = (max = 500) =>
     .string()
     .max(max)
     .refine((value) => !!value.trim() && !value.includes("\0"));
-export function param(event: H3Event, name = "id") {
-  const parsed = uuidSchema.safeParse(event.context.params?.[name]);
-  if (!parsed.success) throw notFound();
-  return parsed.data;
+export async function param(event: H3Event, name = "id") {
+  try {
+    const schema = z.object({ [name]: uuidSchema });
+    const parsed = await getValidatedRouterParams(event, (value: unknown) => {
+      const result = schema.safeParse(value);
+      return result.success ? result.data : false;
+    });
+    return parsed[name];
+  } catch {
+    throw notFound();
+  }
 }
 export async function body<T extends z.ZodType>(
   event: H3Event,
   maxBytes: number,
   schema: T,
 ): Promise<z.output<T>> {
-  const result = schema.safeParse(await jsonBody(event, maxBytes));
-  if (!result.success)
+  if (
+    !/^application\/json(?:\s*;|$)/i.test(
+      getHeader(event, "content-type") ?? "",
+    )
+  )
     throw createError({
-      statusCode: 400,
-      statusMessage: "Invalid request body",
+      statusCode: 415,
+      statusMessage: "Expected application/json",
     });
-  return result.data;
+  const declared = Number(getHeader(event, "content-length") ?? 0);
+  if (!Number.isFinite(declared) || declared < 0 || declared > maxBytes)
+    throw createError({ statusCode: 413, statusMessage: "Request too large" });
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of event.node.req) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += data.length;
+    if (size > maxBytes)
+      throw createError({
+        statusCode: 413,
+        statusMessage: "Request too large",
+      });
+    chunks.push(data);
+  }
+  // H3 reuses this cached raw body when readValidatedBody parses it.
+  (event.node.req as unknown as Record<symbol, Buffer>)[
+    Symbol.for("h3RawBody")
+  ] = Buffer.concat(chunks);
+
+  let invalidObject = false;
+  try {
+    return await readValidatedBody(event, async (value: unknown) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        invalidObject = true;
+        return false;
+      }
+      const result = await schema.safeParseAsync(value);
+      return result.success ? result.data : false;
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "Invalid JSON body")
+      throw createError({
+        statusCode: 400,
+        statusMessage: "Invalid JSON object",
+      });
+    if (
+      error instanceof Error &&
+      (error as Error & { status?: number; statusCode?: number }).statusCode ===
+        400
+    )
+      throw createError({
+        statusCode: 400,
+        statusMessage: invalidObject
+          ? "Invalid JSON object"
+          : "Invalid request body",
+      });
+    throw error;
+  }
 }
 export async function db(event: H3Event, origin = false) {
   setHeader(event, "Cache-Control", "no-store");

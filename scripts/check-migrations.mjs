@@ -9,7 +9,9 @@ import {
 import { join, relative, resolve } from "node:path";
 
 const source = resolve("database/drizzle");
-const scratch = mkdtempSync(resolve(".migration-check-"));
+const scratch = mkdtempSync(
+  join("node_modules", ".cache", "spectra-migration-check-"),
+);
 try {
   const journal = JSON.parse(
     readFileSync(join(source, "meta/_journal.json"), "utf8"),

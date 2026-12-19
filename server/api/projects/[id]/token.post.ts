@@ -8,7 +8,7 @@ import { admin, forbidden, notFound, param, session } from "../../../utils/api";
 export default defineEventHandler(async (event) => {
   const { database, user } = await session(event, true);
   admin(user);
-  const id = param(event);
+  const id = await param(event);
   return withSessionIdentity(database, user.id, async (tx) => {
     if (user.role !== "admin") throw forbidden();
 

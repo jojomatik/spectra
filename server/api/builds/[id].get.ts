@@ -12,7 +12,7 @@ import {
 
 export default defineEventHandler(async (event) => {
   const { database, user } = await session(event);
-  const id = param(event);
+  const id = await param(event);
   return withSessionIdentity(database, user.id, async (tx) => {
     const [build] = await tx
       .select()

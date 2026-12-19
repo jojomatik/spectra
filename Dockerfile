@@ -10,7 +10,7 @@ ARG GIT_REF=development
 ENV GIT_SHA=$GIT_SHA GIT_REF=$GIT_REF
 RUN yarn build
 
-FROM node:26.15.0-bookworm-slim
+FROM node:26.15.0-alpine
 ARG GIT_SHA=development
 ARG GIT_REF=development
 LABEL org.opencontainers.image.revision=$GIT_SHA \

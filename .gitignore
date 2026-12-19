@@ -9,5 +9,6 @@ nuxt.d.ts
 public/assets/fonts
 public/dependencies.json
 storybook-static
+coverage
 .storybook/imports.d.ts
 *storybook.log

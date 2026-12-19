@@ -22,7 +22,7 @@ export async function decide(
   action: "approve" | "reject",
 ) {
   const { database, user } = await session(event, true);
-  const id = param(event);
+  const id = await param(event);
   const buildDecision = kind === "build" ? ["", id, action] : undefined;
   const screenshotDecision =
     kind === "screenshot" ? ["", id, action] : undefined;

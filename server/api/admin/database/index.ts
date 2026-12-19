@@ -4,7 +4,7 @@ import {
   defineEventHandler,
   getCookie,
   getMethod,
-  getQuery,
+  getValidatedQuery,
   setHeader,
 } from "h3";
 import { z } from "zod";
@@ -138,10 +138,15 @@ export default defineEventHandler(async (event) => {
       statusMessage: "Admin access required",
     });
   checkRate(user.id);
-  const parsed = querySchema.safeParse(getQuery(event));
-  if (!parsed.success)
+  const { table, limit, offset } = await getValidatedQuery(
+    event,
+    (value: unknown) => {
+      const parsed = querySchema.safeParse(value);
+      return parsed.success ? parsed.data : false;
+    },
+  ).catch(() => {
     throw createError({ statusCode: 400, statusMessage: "Invalid query" });
-  const { table, limit, offset } = parsed.data;
+  });
   const names = Object.keys(tables);
   if (!table) return { tables: names };
   const columns = tables[table];
