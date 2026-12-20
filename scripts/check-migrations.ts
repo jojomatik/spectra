@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-const source = resolve("database/drizzle");
+const source: string = resolve("database/drizzle");
 const scratch = mkdtempSync(
   join("node_modules", ".cache", "spectra-migration-check-"),
 );

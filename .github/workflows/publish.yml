@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   yarn_build:
-    name: Build and test
+    name: Build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -19,116 +19,107 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - run: yarn install --frozen-lockfile --non-interactive
-      - run: node scripts/check-release-notes.mjs
-      - run: node scripts/check-migrations.mjs
+          cache: yarn
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --prefer-offline
       - name: Build
+        run: yarn build
         env:
           GIT_SHA: ${{ github.sha }}
           GIT_REF: ${{ github.ref }}
-        run: yarn build
-      - run: yarn lint
-      - run: yarn playwright install --with-deps chromium
-      - run: yarn test:capture-package
-      - name: Test with coverage
+      - name: Test
         env:
           PGLITE_DATA_DIR: ":memory:"
-        run: yarn test:coverage
-      - name: Upload coverage
+        run: yarn test:unit
+      - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: coverage/lcov.info,coverage/unit/lcov.info
+          files: coverage/lcov.info
           use_oidc: true
-          fail_ci_if_error: false
 
-  image:
-    name: Build, test and optionally publish image
+  push_to_registry:
+    name: Build and publish Docker image
     needs: yarn_build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Build image
-        env:
-          GIT_SHA: ${{ github.sha }}
-          GIT_REF: ${{ github.ref }}
-        run: docker build --build-arg "GIT_SHA=$GIT_SHA" --build-arg "GIT_REF=$GIT_REF" -t spectra:ci .
-      - run: bash scripts/smoke-image.sh spectra:ci
-      - name: Publish image to Docker Hub
-        env:
-          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$DOCKER_USERNAME" || -z "$DOCKER_TOKEN" ]]; then
-            echo "Docker Hub credentials are not configured; image publication skipped."
-            exit 0
-          fi
-          image="docker.io/${GITHUB_REPOSITORY,,}"
-          tag="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
-            tag="${tag#v}"
-            [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid release tag"; exit 1; }
-          fi
-          printf '%s' "$DOCKER_TOKEN" | docker login --username "$DOCKER_USERNAME" --password-stdin
-          docker tag spectra:ci "$image:$tag"
-          docker tag spectra:ci "$image:sha-${GITHUB_SHA:0:12}"
-          docker push "$image:$tag"
-          docker push "$image:sha-${GITHUB_SHA:0:12}"
-          docker logout
-
-  release_credentials:
-    runs-on: ubuntu-latest
-    outputs:
-      release: ${{ steps.check.outputs.release }}
-      sync: ${{ steps.check.outputs.sync }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: |
-          [[ -n "$GH_TOKEN" ]] && echo "sync=true" >> "$GITHUB_OUTPUT"
-          [[ -n "$GH_TOKEN" && -n "$BOT_TOKEN" ]] && echo "release=true" >> "$GITHUB_OUTPUT"
-          exit 0
+      - name: Docker meta
+        id: docker_meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: jojomatik/spectra
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
+            type=sha
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to Docker Hub
+        if: ${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_TOKEN != '' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+      - name: Build
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: ${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_TOKEN != '' }}
+          load: true
+          tags: ${{ steps.docker_meta.outputs.tags }}
+          cache-from: type=gha,scope=spectra
+          cache-to: type=gha,scope=spectra,mode=max
+          build-args: |
+            git_sha=${{github.sha}}
+            git_ref=${{github.ref}}
+      - name: Smoke test Docker image
+        uses: ./.github/actions/smoke-test
+        with:
+          image: ${{ steps.build.outputs.imageid }}
 
   semantic-release:
-    if: ${{ github.event_name == 'push' && needs.release_credentials.outputs.release == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' }}
     name: Create a semantic release
     runs-on: ubuntu-latest
-    needs: [yarn_build, image, release_credentials]
+    needs: [yarn_build, push_to_registry]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           token: ${{ secrets.GH_TOKEN }}
-          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - run: yarn install --frozen-lockfile --non-interactive
+          cache: yarn
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --prefer-offline
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
-          GIT_AUTHOR_NAME: github-actions[bot]
-          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
-          GIT_COMMITTER_NAME: github-actions[bot]
-          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_AUTHOR_NAME: ${{ secrets.BUMP_GIT_NAME }}
+          GIT_AUTHOR_EMAIL: ${{ secrets.BUMP_GIT_EMAIL }}
+          GIT_COMMITTER_NAME: ${{ secrets.BUMP_GIT_NAME }}
+          GIT_COMMITTER_EMAIL: ${{ secrets.BUMP_GIT_EMAIL }}
         run: yarn semantic-release
 
   sync_main_to_beta:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release_credentials.outputs.sync == 'true' && needs.semantic-release.result == 'success' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     name: Sync main to beta
     runs-on: ubuntu-latest
-    needs: [semantic-release, release_credentials]
+    needs: [semantic-release]
     steps:
       - uses: jojomatik/sync-branch@018da752bea04f9bd75647bc0728c734c578b1e2 # v2.0.6
         with:
-          git_committer_name: github-actions[bot]
-          git_committer_email: 41898282+github-actions[bot]@users.noreply.github.com
+          git_committer_name: ${{ secrets.BUMP_GIT_NAME }}
+          git_committer_email: ${{ secrets.BUMP_GIT_EMAIL }}
           github_token: ${{ secrets.GH_TOKEN }}

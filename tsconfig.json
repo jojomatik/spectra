@@ -1,8 +1,23 @@
 {
+  "extends": "./.nuxt/tsconfig.json",
   // https://v3.nuxtjs.org/concepts/typescript
   "extends": "./.nuxt/tsconfig.json",
   "compilerOptions": {
     "experimentalDecorators": true,
-    "types": ["@intlify/nuxt3"]
-  }
+    "types": ["vitest/globals", "vite/client"]
+  },
+  "include": [
+    ".nuxt/nuxt.d.ts",
+    ".nuxt/nuxt.node.d.ts",
+    ".storybook/**/*",
+    "app/**/*",
+    "capture/**/*",
+    "modules/**/*",
+    "scripts/**/*",
+    "server/**/*",
+    "stories/**/*",
+    "tests/**/*",
+    "*.ts"
+  ],
+  "exclude": ["coverage", "dist", "node_modules", ".output"]
 }

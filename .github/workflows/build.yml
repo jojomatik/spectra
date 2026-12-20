@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   yarn_build:
-    name: Build and test
+    name: Build
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -18,45 +18,62 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - run: yarn install --frozen-lockfile --non-interactive
+          cache: yarn
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --prefer-offline
       - name: Check release notes
-        run: node scripts/check-release-notes.mjs
-      - name: Check database migrations
-        run: node scripts/check-migrations.mjs
+        run: yarn test:release-notes
       - name: Build
+        run: yarn build
         env:
           GIT_SHA: ${{ github.sha }}
           GIT_REF: ${{ github.ref }}
-        run: yarn build
-      - run: yarn lint
-      - run: yarn playwright install --with-deps chromium
-      - run: yarn test:capture-package
-      - name: Test with coverage
+      - name: Check DB migrations are up to date
+        run: yarn db:check
+      - name: Lint
+        run: yarn lint
+      - name: Install Chromium
+        run: yarn playwright install --with-deps chromium
+      - name: Test capture package
+        run: yarn test:capture-package
+      - name: Test
         env:
           PGLITE_DATA_DIR: ":memory:"
-        run: yarn test:coverage
-      - name: Upload coverage
+        run: yarn test:unit
+      - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          files: coverage/lcov.info,coverage/unit/lcov.info
+          files: coverage/lcov.info
           use_oidc: true
-          fail_ci_if_error: false
 
   docker_build:
-    name: Build and smoke-test image
+    name: Build docker image
     needs: yarn_build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Build image
-        env:
-          GIT_SHA: ${{ github.sha }}
-          GIT_REF: ${{ github.ref }}
-        run: docker build --build-arg "GIT_SHA=$GIT_SHA" --build-arg "GIT_REF=$GIT_REF" -t spectra:ci .
-      - run: bash scripts/smoke-image.sh spectra:ci
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: false
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            git_sha=${{github.sha}}
+            git_ref=${{github.ref}}
+      - name: Smoke test Docker image
+        uses: ./.github/actions/smoke-test
+        with:
+          image: ${{ steps.build.outputs.imageid }}

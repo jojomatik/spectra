@@ -2,17 +2,12 @@ import { sql } from "drizzle-orm";
 import {
   createError,
   defineEventHandler,
-  getCookie,
   getMethod,
   getValidatedQuery,
   setHeader,
 } from "h3";
 import { z } from "zod";
-import { findAuthSession } from "../../../utils/auth";
-import {
-  initializeDatabase,
-  withSessionIdentity,
-} from "../../../utils/database";
+import dbViewerAdapter from "#db-viewer-adapter";
 import { isDatabaseViewerEnabled } from "../../../utils/database-viewer";
 
 // Only these columns can be selected; new schema columns are never exposed by default.
@@ -122,21 +117,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 405, statusMessage: "Method not allowed" });
   if (!isDatabaseViewerEnabled())
     throw createError({ statusCode: 404, statusMessage: "Not found" });
-  const { database } = await initializeDatabase();
-  const user = await findAuthSession(
-    database,
-    getCookie(event, "spectra_session") ?? "",
-  );
-  if (!user)
-    throw createError({
-      statusCode: 401,
-      statusMessage: "Authentication required",
-    });
-  if (user.role !== "admin")
-    throw createError({
-      statusCode: 403,
-      statusMessage: "Admin access required",
-    });
+  const user = await dbViewerAdapter.authorize(event);
   checkRate(user.id);
   const { table, limit, offset } = await getValidatedQuery(
     event,
@@ -155,7 +136,7 @@ export default defineEventHandler(async (event) => {
     (column) =>
       sql`left(${sql.identifier(column)}::text, 256) AS ${sql.identifier(column)}`,
   );
-  const result = await withSessionIdentity(database, user.id, (tx) =>
+  const result = await dbViewerAdapter.withIdentity(user.id, (tx) =>
     tx.execute(sql`SELECT ${sql.join(selection, sql`, `)}
       FROM ${sql.identifier(schema)}.${sql.identifier(name)}
       ORDER BY ${sql.join(

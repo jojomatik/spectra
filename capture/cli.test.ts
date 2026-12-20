@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { writeFile, unlink } from "node:fs/promises";
-import { test } from "node:test";
+import { test } from "vitest";
 import { run } from "./cli";
 import { loadConfig } from "./config";
 import { discoverTargets } from "./capture";

@@ -4,13 +4,18 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 
-const root = process.cwd();
+const root: string = process.cwd();
 const workspace = resolve(root, `.capture-package-test-${process.pid}`);
 const consumer = resolve(workspace, "consumer");
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 
-function command(program, args, cwd, env = process.env) {
-  return new Promise((done, fail) => {
+function command(
+  program: string,
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  return new Promise<string>((done, fail) => {
     const child = spawn(program, args, {
       cwd,
       env,
@@ -21,14 +26,19 @@ function command(program, args, cwd, env = process.env) {
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (errors += chunk));
     child.on("error", fail);
-    child.on("close", (code) => {
+    child.on("close", (code: number | null) => {
       if (code === 0) done(output);
       else fail(new Error(`${program} exited ${code}: ${errors}\n${output}`));
     });
   });
 }
 
-let received;
+let received:
+  | {
+      repository: string;
+      screenshots: Array<{ id: string; image: string }>;
+    }
+  | undefined;
 const server = createServer(async (request, response) => {
   if (request.url === "/api/builds" && request.method === "POST") {
     assert.equal(
@@ -64,7 +74,11 @@ try {
       env,
     ),
   );
-  const [packageInfo] = Array.isArray(packed) ? packed : Object.values(packed);
+  const [packageInfo] = packed as Array<{
+    name: string;
+    filename: string;
+    files: Array<{ path: string }>;
+  }>;
   assert.ok(
     packageInfo,
     `npm pack returned no package: ${JSON.stringify(packed)}`,
@@ -129,6 +143,7 @@ storybook:
     },
   );
   assert.match(output, /Build 1: changed/);
+  assert.ok(received);
   assert.equal(received.repository, "owner/consumer");
   assert.deepEqual(
     received.screenshots.map((screenshot) => screenshot.id),

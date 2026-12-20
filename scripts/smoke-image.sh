@@ -24,6 +24,10 @@ wait_ready() {
   return 1
 }
 wait_ready
+port=$(docker port "$name" 3000/tcp | head -n 1)
+export SPECTRA_SMOKE_URL="http://${port}"
+node scripts/smoke-image.ts
 docker restart "$name" >/dev/null
 wait_ready
+node scripts/smoke-image.ts
 echo "Image booted and PGlite health check passed before and after restart."

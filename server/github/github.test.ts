@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, verify } from "node:crypto";
-import { after, test } from "node:test";
+import { after, test } from "vitest";
 import {
   appJwt,
   decryptPrivateKey,

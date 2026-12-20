@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
-import { test } from "node:test";
+import { test } from "vitest";
 import { PNG } from "pngjs";
 import { createApp, createRouter, toNodeListener } from "h3";
 import health from "../api/health.get";

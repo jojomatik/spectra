@@ -1,25 +1,13 @@
 name: Release current beta version as full release version
 on: workflow_dispatch
 
-permissions:
-  contents: read
-
 jobs:
   sync_beta_to_main:
     name: Push beta to main
     runs-on: ubuntu-latest
     steps:
-      - id: credentials
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-        run: |
-          if [[ -n "$GH_TOKEN" ]]; then
-            echo "configured=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "GH_TOKEN is not configured; branch synchronization skipped."
-          fi
-      - name: Push beta to main (fast-forward only)
-        if: ${{ steps.credentials.outputs.configured == 'true' }}
+      # Warning: `beta` MUST include all commits from `main` otherwise the push will fail. This behaviour is by design.
+      - name: Push beta to main
         uses: jojomatik/sync-branch@018da752bea04f9bd75647bc0728c734c578b1e2 # v2.0.6
         with:
           source: beta

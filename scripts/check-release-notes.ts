@@ -3,7 +3,7 @@ import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { generateNotes } from "@semantic-release/release-notes-generator";
 import config from "../release.config.ts";
 
-const pluginOptions = (name) => {
+const pluginOptions = (name: string) => {
   const plugin = config.plugins.find(
     (item) => Array.isArray(item) && item[0] === name,
   );

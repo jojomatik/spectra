@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vitest";
 import { serializeBuild, validatePng } from "./limits";
 
 function pngHeader(width: number, height: number, size = 33): Buffer {

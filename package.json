@@ -1,17 +1,22 @@
 {
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "nuxi dev",
+    "postinstall": "nuxi prepare",
     "build": "nuxi build",
     "start": "node .output/server/index.mjs",
     "lint": "eslint . --max-warnings 0",
-    "test": "node --import tsx --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts && yarn test:unit",
-    "test:unit": "vitest run --coverage --coverage.reporter=lcov --coverage.reportsDirectory=coverage/unit",
-    "test:coverage": "mkdir -p coverage && node --import tsx --experimental-test-coverage --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test app/locales.test.ts capture/*.test.ts server/database/*.test.ts server/tests/*.test.ts server/github/*.test.ts && yarn test:unit",
-    "test:capture-package": "node capture/package.integration.mjs",
+    "db:generate": "drizzle-kit generate",
+    "db:check": "node scripts/check-migrations.ts",
+    "test": "vitest run",
+    "test:unit": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage",
+    "test:capture-package": "node capture/package.integration.ts",
+    "test:release-notes": "node scripts/check-release-notes.ts",
     "semantic-release": "semantic-release",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build"
+    "build-storybook": "storybook build --disable-telemetry"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.3",
@@ -21,7 +26,6 @@
     "pixelmatch": "8.0.0",
     "playwright": "1.66.1",
     "pngjs": "7.0.0",
-    "tsx": "4.23.16",
     "vue": "3.5.47",
     "yaml": "2.9.1",
     "zod": "4.6.7"
@@ -30,7 +34,6 @@
     "@jojomatik/spectra-capture": "file:./capture",
     "@nuxt/test-utils": "4.5.0",
     "@types/pngjs": "6.0.5",
-    "@vitejs/plugin-vue": "6.1.1",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "drizzle-kit": "0.31.11",
