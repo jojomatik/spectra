@@ -3,6 +3,8 @@ set -euo pipefail
 
 image="${1:?image name required}"
 name="spectra-smoke-${GITHUB_RUN_ID:-local}-$$"
+username="spectra-smoke-${GITHUB_RUN_ID:-local}"
+auth_pw=$(printf '%s-%s-%s' smoke "$RANDOM" "${GITHUB_RUN_ID:-local}-temporary")
 cleanup() {
   status=$?
   if (( status != 0 )); then docker logs "$name" || true; fi
@@ -10,7 +12,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker run -d --name "$name" -p 127.0.0.1::3000 "$image" >/dev/null
+docker run -d --name "$name" \
+  -e "SPECTRA_ADMIN_USERNAME=$username" \
+  -e "SPECTRA_ADMIN_PASSWORD=$auth_pw" \
+  -e SPECTRA_SECURE_COOKIE=false \
+  -p 127.0.0.1::3000 "$image" >/dev/null
 wait_ready() {
   for _ in {1..90}; do
     local port
@@ -28,6 +34,8 @@ smoke_image() {
   local port
   port=$(docker port "$name" 3000/tcp | head -n 1)
   export SPECTRA_SMOKE_URL="http://${port}"
+  export SPECTRA_SMOKE_USERNAME="$username"
+  export SPECTRA_SMOKE_PASSWORD="$auth_pw"
   node scripts/smoke-image.ts
 }
 wait_ready

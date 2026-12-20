@@ -19,14 +19,10 @@
           <div class="eyebrow">{{ $t("ui.buildReview") }}</div>
           <h1 style="margin-top: 8px">
             {{ build.repository || $t("ui.build") }}
-            <v-chip
-              size="small"
-              variant="flat"
-              class="status"
-              :class="build.status"
+            <StatusChip
+              :status="build.status"
               style="vertical-align: middle; letter-spacing: 0"
-              >{{ $t(`status.${build.status}`) }}</v-chip
-            >
+            />
           </h1>
           <p class="subtitle">
             {{ build.branch || "—" }}
@@ -98,13 +94,7 @@
                   })
                 }}</span
               ></span
-            ><v-chip
-              size="small"
-              variant="flat"
-              class="status"
-              :class="shot.status"
-              >{{ $t(`status.${shot.status}`) }}</v-chip
-            >
+            ><StatusChip :status="shot.status" />
           </v-btn>
         </v-card>
         <v-card variant="outlined" class="panel review-panel">
@@ -122,25 +112,13 @@
                   }}
                 </p>
               </div>
-              <v-chip
-                size="small"
-                variant="flat"
-                class="status"
-                :class="selected.status"
-                >{{ $t(`status.${selected.status}`) }}</v-chip
-              >
+              <StatusChip :status="selected.status" />
             </div>
             <div class="shot-review">
-              <span class="small muted"
-                >{{ $t("ui.review") }}:
-                <v-chip
-                  size="small"
-                  variant="flat"
-                  class="status"
-                  :class="selected.reviewStatus"
-                  >{{ $t(`status.${selected.reviewStatus}`) }}</v-chip
-                ></span
-              >
+              <span class="small muted">
+                {{ $t("ui.review") }}:
+                <StatusChip :status="selected.reviewStatus" />
+              </span>
               <div class="review-actions">
                 <v-btn
                   variant="text"

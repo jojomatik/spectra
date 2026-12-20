@@ -78,15 +78,12 @@
             <h2>{{ $t("ui.githubApp") }}</h2>
             <p class="subtitle">{{ $t("ui.githubDesc") }}</p>
           </div>
-          <v-chip
-            size="small"
-            variant="flat"
-            class="status"
-            :class="github?.configured ? 'approved' : 'changed'"
-            >{{
-              github?.configured ? $t("ui.connected") : $t("ui.notConfigured")
-            }}</v-chip
-          >
+          <StatusChip
+            :status="github?.configured ? 'approved' : 'changed'"
+            :label="
+              github?.configured ? $t('ui.connected') : $t('ui.notConfigured')
+            "
+          />
         </div>
         <form class="github-form" @submit.prevent="saveGithub">
           <v-alert

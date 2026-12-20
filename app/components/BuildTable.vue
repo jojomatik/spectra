@@ -82,13 +82,7 @@
               >
             </td>
             <td>
-              <v-chip
-                size="small"
-                variant="flat"
-                class="status"
-                :class="build.status"
-                >{{ $t(`status.${build.status}`) }}</v-chip
-              >
+              <StatusChip :status="build.status" />
             </td>
             <td class="muted">{{ formatDate(build.createdAt) }}</td>
             <td>
