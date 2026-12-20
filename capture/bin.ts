@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-import { tsImport } from "tsx/esm/api";
+import { run } from "./cli.ts";
 
-const { run } = await tsImport("./cli.ts", import.meta.url);
 run(process.argv.slice(2))
   .then((code) => {
     process.exitCode = code;

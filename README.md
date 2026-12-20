@@ -169,9 +169,9 @@ npx playwright install --with-deps chromium
 npx spectra-capture --config spectra.yml
 ```
 
-The package requires Node 24 or newer. It includes its runtime dependencies;
-the consuming project does not need the Spectra source tree or a separate
-`tsx` installation. Its
+The package requires Node 24 or newer. `npm pack` compiles the TypeScript
+sources to JavaScript using the package's `prepack` TypeScript build; the
+consumer does not need the Spectra source tree or a TypeScript runtime. Its
 configuration path, Storybook build command and output directory are resolved
 from the current working directory, not the package directory. Install the
 same Playwright version and browser on CI for consistent screenshots.
@@ -215,7 +215,9 @@ login, not general-purpose browser automation.
 
 Use Node 26.15 or later and Yarn Classic: `yarn install --frozen-lockfile`,
 `yarn dev`, `yarn lint`, `yarn build`, and `yarn build-storybook`. The server
-initializes PGlite and applies its schema migrations automatically. For
+initializes PGlite and applies the Drizzle migrations in `/drizzle`
+automatically. Run `yarn build:capture` to compile the standalone capture
+package. For
 For the browser-backed capture test in `yarn test:unit`, install Chromium with
 `yarn playwright install chromium`. Tests use an in-memory PGlite database and
 need no database service or configuration. Vitest runs Node and Nuxt projects;

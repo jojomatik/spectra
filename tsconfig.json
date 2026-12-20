@@ -18,5 +18,5 @@
     "tests/**/*",
     "*.ts"
   ],
-  "exclude": ["coverage", "dist", "node_modules", ".output"]
+  "exclude": ["coverage", "dist", "capture/dist", "node_modules", ".output"]
 }

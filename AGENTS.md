@@ -3,7 +3,7 @@
 - Spectra is self-hosted; keep deployment simple and preserve persistent PGlite
   data and the non-root Docker runtime. Chromium belongs in capture CI, not
   the server image.
-- Keep the Drizzle schema and `database/drizzle/` migrations in sync; migrations
+- Keep the Drizzle schema and `drizzle/` migrations in sync; migrations
   run automatically at startup. Do not revive standalone PostgreSQL migrations.
 - Preserve project isolation, secure authentication and GitHub secret handling.
   Keep tokens and private keys out of logs, source and client responses.

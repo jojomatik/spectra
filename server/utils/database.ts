@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { sql } from "drizzle-orm";
 import { schema } from "../database/schema";
 
-const migrationFolder = resolve(process.cwd(), "database/drizzle");
+const migrationFolder = resolve(process.cwd(), "drizzle");
 
 export async function createDatabase(
   dataDirectory: string | null,
