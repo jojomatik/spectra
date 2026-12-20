@@ -5,6 +5,13 @@ import MyButton from "./MyButton.vue";
 const meta: Meta<typeof MyButton> = {
   title: "Components/Button",
   component: MyButton,
+  decorators: [
+    (story) => ({
+      components: { story },
+      template:
+        '<div style="display: flex; justify-content: center; padding: 48px"><story /></div>',
+    }),
+  ],
   argTypes: {
     onClick: {},
     size: { control: "select", options: ["small", "default", "large"] },

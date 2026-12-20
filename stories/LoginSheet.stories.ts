@@ -5,6 +5,13 @@ const meta: Meta<typeof LoginSheet> = {
   title: "Components/LoginSheet",
   component: LoginSheet,
   args: {},
+  decorators: [
+    (story) => ({
+      components: { story },
+      template:
+        '<div class="panel" style="max-width: 440px; margin: 48px auto; padding: 24px"><story /></div>',
+    }),
+  ],
   argTypes: {
     onLogin: {},
   },

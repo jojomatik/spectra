@@ -5,6 +5,13 @@ const meta: Meta<typeof StatusChip> = {
   title: "Components/Status chip",
   component: StatusChip,
   args: { status: "changed" },
+  decorators: [
+    (story) => ({
+      components: { story },
+      template:
+        '<div style="display: flex; justify-content: center; padding: 48px"><story /></div>',
+    }),
+  ],
   argTypes: {
     status: {
       control: "select",
