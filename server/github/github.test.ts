@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomBytes, verify } from "node:crypto";
-import { after, test } from "vitest";
+import { afterAll, test } from "vitest";
 import {
   appJwt,
   decryptPrivateKey,
@@ -18,7 +18,7 @@ const { privateKey, publicKey } = generateKeyPairSync("rsa", {
 });
 const pem = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
 
-after(() => {
+afterAll(() => {
   if (originalKey === undefined)
     delete process.env.SPECTRA_GITHUB_ENCRYPTION_KEY;
   else process.env.SPECTRA_GITHUB_ENCRYPTION_KEY = originalKey;

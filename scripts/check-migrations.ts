@@ -12,8 +12,13 @@ const source: string = resolve("database/drizzle");
 const scratch = mkdtempSync(
   join("node_modules", ".cache", "spectra-migration-check-"),
 );
+interface JournalEntry {
+  idx: number;
+  tag: string;
+}
+
 try {
-  const journal = JSON.parse(
+  const journal: { entries: JournalEntry[] } = JSON.parse(
     readFileSync(join(source, "meta/_journal.json"), "utf8"),
   );
   if (!Array.isArray(journal.entries) || journal.entries.length === 0)

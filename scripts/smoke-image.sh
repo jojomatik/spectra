@@ -13,6 +13,7 @@ trap cleanup EXIT
 docker run -d --name "$name" -p 127.0.0.1::3000 "$image" >/dev/null
 wait_ready() {
   for _ in {1..90}; do
+    local port
     port=$(docker port "$name" 3000/tcp | head -n 1)
     if curl --fail --silent --max-time 2 "http://${port}/api/health" |
       node -e 'let s=""; process.stdin.on("data", c => s+=c).on("end", () => { try { if (JSON.parse(s).ok !== true) process.exit(1); } catch { process.exit(1); } });'; then
@@ -23,11 +24,15 @@ wait_ready() {
   done
   return 1
 }
+smoke_image() {
+  local port
+  port=$(docker port "$name" 3000/tcp | head -n 1)
+  export SPECTRA_SMOKE_URL="http://${port}"
+  node scripts/smoke-image.ts
+}
 wait_ready
-port=$(docker port "$name" 3000/tcp | head -n 1)
-export SPECTRA_SMOKE_URL="http://${port}"
-node scripts/smoke-image.ts
+smoke_image
 docker restart "$name" >/dev/null
 wait_ready
-node scripts/smoke-image.ts
+smoke_image
 echo "Image booted and PGlite health check passed before and after restart."

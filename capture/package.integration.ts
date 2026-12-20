@@ -66,7 +66,7 @@ try {
     TMPDIR: workspace,
     npm_config_cache: resolve(workspace, "npm-cache"),
   };
-  const packed = JSON.parse(
+  const packed: unknown = JSON.parse(
     await command(
       npm,
       ["pack", "./capture", "--pack-destination", workspace, "--json"],
@@ -74,7 +74,10 @@ try {
       env,
     ),
   );
-  const [packageInfo] = packed as Array<{
+  const packedPackages = Array.isArray(packed)
+    ? packed
+    : Object.values(packed as Record<string, unknown>);
+  const [packageInfo] = packedPackages as Array<{
     name: string;
     filename: string;
     files: Array<{ path: string }>;
@@ -125,8 +128,9 @@ storybook:
   outputDirectory: static
 `,
   );
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
+  assert.ok(address && typeof address !== "string");
   const output = await command(
     resolve(consumer, "node_modules/.bin/spectra-capture"),
     ["--config", "custom.yml"],
@@ -145,14 +149,15 @@ storybook:
   assert.match(output, /Build 1: changed/);
   assert.ok(received);
   assert.equal(received.repository, "owner/consumer");
+  assert.equal(received.screenshots.length, 1);
+  const [screenshot] = received.screenshots;
+  assert.ok(screenshot);
   assert.deepEqual(
-    received.screenshots.map((screenshot) => screenshot.id),
+    received.screenshots.map((item) => item.id),
     ["story:one"],
   );
   assert.equal(
-    Buffer.from(received.screenshots[0].image, "base64")
-      .subarray(1, 4)
-      .toString(),
+    Buffer.from(screenshot.image, "base64").subarray(1, 4).toString(),
     "PNG",
   );
   assert.match(
@@ -164,7 +169,7 @@ storybook:
   );
 } finally {
   if (server.listening)
-    await new Promise((done, fail) =>
+    await new Promise<void>((done, fail) =>
       server.close((error) => (error ? fail(error) : done())),
     );
   await rm(workspace, { recursive: true, force: true });

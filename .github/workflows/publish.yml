@@ -27,11 +27,21 @@ jobs:
           cache: yarn
       - name: Install dependencies
         run: yarn install --frozen-lockfile --prefer-offline
+      - name: Check release notes
+        run: yarn test:release-notes
       - name: Build
         run: yarn build
         env:
           GIT_SHA: ${{ github.sha }}
           GIT_REF: ${{ github.ref }}
+      - name: Check DB migrations are up to date
+        run: yarn db:check
+      - name: Lint
+        run: yarn lint
+      - name: Install Chromium
+        run: yarn playwright install --with-deps chromium
+      - name: Test capture package
+        run: yarn test:capture-package
       - name: Test
         env:
           PGLITE_DATA_DIR: ":memory:"

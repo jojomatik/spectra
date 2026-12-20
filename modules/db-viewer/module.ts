@@ -1,8 +1,4 @@
-import {
-  addTypeTemplate,
-  defineNuxtModule,
-  resolvePath,
-} from "@nuxt/kit";
+import { addTypeTemplate, defineNuxtModule, resolvePath } from "@nuxt/kit";
 
 interface DbViewerOptions {
   apiBase: string;
@@ -13,16 +9,6 @@ interface DbViewerOptions {
   restrictedTables: string[];
   route: string;
   schemas: string[];
-}
-
-declare module "@nuxt/schema" {
-  interface PublicRuntimeConfig {
-    dbViewer: boolean;
-    dbViewerOptions: Pick<
-      DbViewerOptions,
-      "apiBase" | "route" | "pageSizes" | "defaultItemsPerPage"
-    >;
-  }
 }
 
 export default defineNuxtModule<DbViewerOptions>({

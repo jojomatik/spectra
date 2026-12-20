@@ -7,7 +7,7 @@ assert.ok(target, "SPECTRA_SMOKE_URL is required");
 const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
-  const response = await page.goto(target, { waitUntil: "networkidle" });
+  const response = await page.goto(target, { waitUntil: "domcontentloaded" });
   assert.ok(response?.ok(), `Homepage returned HTTP ${response?.status()}`);
   const body = await page.locator("body").innerText();
   assert.ok(body.trim(), "Homepage rendered no visible content");

@@ -20,8 +20,11 @@ Install Docker Compose, copy `.env.example` to `.env`, and set the variables:
 
 The application initializes its PGlite schema automatically. Compose mounts
 the persistent `spectra-pglite` volume at `/app/.data/spectra`. The Docker
-image builds on Debian and runs as the non-root `node` user on Alpine; Chromium
-is only needed by the capture client, not the server.
+image uses digest-pinned Node images, builds on Debian and runs as the non-root
+`node` user on Alpine; Chromium is only needed by the capture client, not the
+server. Compose passes `SPECTRA_PUBLIC_ORIGIN` as both a build-time site URL
+and the runtime `NUXT_SITE_URL`, so generated SEO metadata uses the deployed
+origin for local and published images.
 
 Run `docker compose up -d --build`, then sign in with the administrator
 credentials. Spectra has `admin` and `user` account roles; admins manage
@@ -210,19 +213,21 @@ login, not general-purpose browser automation.
 
 ## Development
 
-Use Node 26.13 or later and Yarn Classic: `yarn install --frozen-lockfile`,
+Use Node 26.15 or later and Yarn Classic: `yarn install --frozen-lockfile`,
 `yarn dev`, `yarn lint`, `yarn build`, and `yarn build-storybook`. The server
 initializes PGlite and applies its schema migrations automatically. For
-`yarn test`, install Chromium with `yarn playwright install chromium` and run
-`yarn test`; the tests use an in-memory PGlite database and need no database
-service or configuration. `yarn test:coverage` also writes
-`coverage/lcov.info` and `coverage/unit/lcov.info`. Component and config unit
-tests run with `yarn test:unit` (also included in `yarn test`). Storybook
-stories under `stories/` document representative password-input and build-table
-states; use `yarn storybook` to inspect them locally. `yarn test:capture-package`
-packs and installs the CLI in a separate local consumer, then exercises a real
+For the browser-backed capture test in `yarn test:unit`, install Chromium with
+`yarn playwright install chromium`. Tests use an in-memory PGlite database and
+need no database service or configuration. Vitest runs Node and Nuxt projects;
+coverage is written to the single `coverage/lcov.info` file. `yarn db:check`
+verifies migrations and `yarn test:release-notes` validates release metadata.
+Storybook stories under
+`stories/` document representative password-input and build-table states; use
+`yarn storybook` to inspect them locally. `yarn test:capture-package` packs and
+installs the standalone CLI in a separate consumer, then exercises a real
 browser capture; it needs network access for npm dependencies and an installed
-Chromium.
+Chromium. CI also starts the built Docker image, checks the rendered page, and
+repeats the smoke test after a container restart; no Chromatic token is used.
 
 The template's Chromatic workflow and command are not used. Chromatic remains
 a transitive dependency of the inherited `@jojomatik/nuxt-bundle`; replacing
@@ -250,8 +255,9 @@ codec, parser, or comparison engine in this project.
   and [Zod](https://github.com/colinhacks/zod), MIT, ~45k stars, 164 open
   issues, both active in 2026, provide parsing and schema validation.
 - [tsx](https://github.com/privatenumber/tsx), MIT, ~12k stars, 129 open issues,
-  active December 2026 releases, runs the capture client and TypeScript tests
-  (~405 KB unpacked, excluding dependencies).
+  active December 2026 releases, loads the TypeScript capture client from its
+  package launcher. Node deliberately rejects direct execution of TypeScript
+  files under `node_modules`, so the tiny launcher remains `.mjs`.
 
 Pixelmatch produces the diff image; an additional exact RGBA check accounts for
 transparent pixel and dimension changes that visual color comparison can miss.

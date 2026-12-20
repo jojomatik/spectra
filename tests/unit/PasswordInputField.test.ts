@@ -19,7 +19,10 @@ describe("PasswordInputField", () => {
   it("renders a password input with its label and current value", () => {
     const wrapper = mount(PasswordInputField, {
       props: { modelValue: "spectra-secret", label: "Password" },
-      global: { components: { "v-text-field": TextFieldStub } },
+      global: {
+        components: { "v-text-field": TextFieldStub },
+        stubs: { VTextField: TextFieldStub },
+      },
     });
 
     expect(wrapper.get("label").text()).toBe("Password");
@@ -32,7 +35,10 @@ describe("PasswordInputField", () => {
   it("emits model updates from the underlying Vuetify field", async () => {
     const wrapper = mount(PasswordInputField, {
       props: { modelValue: "", label: "Password" },
-      global: { components: { "v-text-field": TextFieldStub } },
+      global: {
+        components: { "v-text-field": TextFieldStub },
+        stubs: { VTextField: TextFieldStub },
+      },
     });
 
     await wrapper.get("input").setValue("updated");

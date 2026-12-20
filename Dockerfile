@@ -10,7 +10,9 @@ RUN yarn install --frozen-lockfile --prefer-offline
 COPY . .
 ARG git_sha=development
 ARG git_ref=
+ARG NUXT_PUBLIC_SITE_URL=https://spectra.example.com
 ENV GIT_SHA=$git_sha GIT_REF=$git_ref
+ENV NUXT_PUBLIC_SITE_URL=$NUXT_PUBLIC_SITE_URL
 RUN yarn build
 
 FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
