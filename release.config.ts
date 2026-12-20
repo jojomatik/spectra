@@ -51,13 +51,13 @@ export default {
       "@semantic-release/exec",
       {
         prepareCmd:
-          "yarn version --new-version ${nextRelease.version} --no-git-tag-version",
+          "yarn --cwd capture version --new-version ${nextRelease.version} --no-git-tag-version && yarn version --new-version ${nextRelease.version} --no-git-tag-version && yarn install --force --ignore-scripts --non-interactive",
       },
     ],
     [
       "@semantic-release/git",
       {
-        assets: [["**/package*.json", "!node_modules/**"]],
+        assets: [["**/package*.json", "!node_modules/**"], "yarn.lock"],
         message: "release: ${nextRelease.version}",
       },
     ],

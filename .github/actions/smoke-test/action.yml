@@ -1,0 +1,29 @@
+name: Smoke test Docker image
+description: Check that the built container serves a rendered Spectra page
+inputs:
+  image:
+    description: Local Docker image ID to test
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26.15.0"
+        cache: yarn
+    - name: Install dependencies
+      shell: bash
+      run: yarn install --frozen-lockfile --prefer-offline
+    - name: Install Chromium dependencies
+      shell: bash
+      run: yarn playwright install-deps chromium
+    - name: Install Chromium headless shell
+      shell: bash
+      env:
+        PLAYWRIGHT_DOWNLOAD_HOST: https://cdn.playwright.dev
+      run: yarn playwright install --only-shell chromium
+    - name: Smoke test image
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: bash scripts/smoke-image.sh "$IMAGE"

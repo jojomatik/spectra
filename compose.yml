@@ -1,0 +1,23 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        NUXT_PUBLIC_SITE_URL: ${SPECTRA_PUBLIC_ORIGIN:?Set SPECTRA_PUBLIC_ORIGIN in .env}
+    volumes:
+      - spectra-pglite:/app/.data/spectra
+    environment:
+      PGLITE_DATA_DIR: /app/.data/spectra
+      SPECTRA_ADMIN_USERNAME: ${SPECTRA_ADMIN_USERNAME:?Set SPECTRA_ADMIN_USERNAME in .env}
+      SPECTRA_ADMIN_PASSWORD: ${SPECTRA_ADMIN_PASSWORD:?Set SPECTRA_ADMIN_PASSWORD in .env}
+      SPECTRA_PUBLIC_ORIGIN: ${SPECTRA_PUBLIC_ORIGIN:?Set SPECTRA_PUBLIC_ORIGIN in .env}
+      NUXT_SITE_URL: ${SPECTRA_PUBLIC_ORIGIN:?Set SPECTRA_PUBLIC_ORIGIN in .env}
+      SPECTRA_SECURE_COOKIE: ${SPECTRA_SECURE_COOKIE:-true}
+      SPECTRA_GITHUB_ENCRYPTION_KEY: ${SPECTRA_GITHUB_ENCRYPTION_KEY:-}
+      NUXT_PUBLIC_DB_VIEWER: "${NUXT_PUBLIC_DB_VIEWER:-false}"
+    ports:
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+volumes:
+  spectra-pglite:

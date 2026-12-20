@@ -27,6 +27,10 @@
       "addLabels": ["scope:deps"],
     },
     {
+      "matchDatasources": ["docker"],
+      "addLabels": ["scope:deps"],
+    },
+    {
       "matchUpdateTypes": ["minor", "patch"],
       "matchCurrentVersion": "!/^0/",
       "automerge": true,
@@ -49,8 +53,14 @@
     },
     {
       "matchDatasources": ["npm"],
-      "matchPackageNames": ["vue"],
+      "matchPackageNames": ["vue", "vue-router", "@vue/test-utils"],
       "groupName": "vue",
+      "separateMultipleMajor": false,
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["vitest", "@vitest/*", "@nuxt/test-utils", "happy-dom"],
+      "groupName": "vitest",
       "separateMultipleMajor": false,
     },
     {

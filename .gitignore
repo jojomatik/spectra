@@ -1,4 +1,6 @@
 node_modules
+.data
+spectra-pglite-*.tar.gz
 *.log
 .nuxt
 nuxt.d.ts
@@ -7,5 +9,7 @@ nuxt.d.ts
 public/assets/fonts
 public/dependencies.json
 storybook-static
+capture/dist
+coverage
 .storybook/imports.d.ts
 *storybook.log

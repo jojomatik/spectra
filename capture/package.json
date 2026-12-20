@@ -1,0 +1,24 @@
+{
+  "name": "@jojomatik/spectra-capture",
+  "version": "2.0.4-beta.3",
+  "description": "Capture and upload visual tests to Spectra",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "bin": {
+    "spectra-capture": "dist/bin.js"
+  },
+  "files": [
+    "dist/"
+  ],
+  "dependencies": {
+    "playwright": "1.66.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  }
+}

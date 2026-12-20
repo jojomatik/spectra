@@ -1,56 +1,48 @@
 <template>
-  <v-sheet class="mx-auto" min-width="300px" width="300px">
-    <h3 class="text-center">{{ i18n.t("login") }}</h3>
-
+  <form @submit.prevent="onLogin">
     <v-text-field
-      v-model="name"
-      :label="i18n.t('name')"
-      color="primary"
-      variant="underlined"
-    ></v-text-field>
-
-    <password-input-field
-      v-model="password"
-      :label="i18n.t('password')"
-    ></password-input-field>
-
+      v-model="username"
+      :label="$t('ui.username')"
+      autocomplete="username"
+    />
+    <password-input-field v-model="password" :label="$t('ui.password')" />
+    <p v-if="error" class="error-message" role="alert">{{ error }}</p>
     <v-btn
-      :disabled="!name || !password"
+      type="submit"
+      :disabled="!username || !password || loading"
       block
       color="primary"
-      rounded
-      variant="tonal"
-      @click="onLogin"
+      >{{ $t("ui.signIn") }}</v-btn
     >
-      {{ i18n.t("login") }}
-    </v-btn>
-  </v-sheet>
+  </form>
 </template>
 
 <script lang="ts" setup>
-import { login } from "~/lib/auth";
 import PasswordInputField from "~/components/ui/PasswordInputField.vue";
+import type { SessionUser } from "~/lib/auth";
+const { t } = useI18n();
 
-const i18n = useI18n();
-
-const name = ref<string | null>(null);
-const password = ref<string | null>(null);
-
-const emit = defineEmits<{
-  /**
-   * An event that is called if the login button is clicked.
-   * @param e the event
-   */
-  (e: "login"): void;
-}>();
-
-function onLogin(): void {
-  if (!name.value) return;
-
-  login(name.value);
-
-  emit("login");
+const username = ref("");
+const password = ref<string | null>("");
+const error = ref("");
+const loading = ref(false);
+const emit = defineEmits<{ (e: "login"): void }>();
+async function onLogin() {
+  loading.value = true;
+  error.value = "";
+  try {
+    const session = await $fetch<{ user: SessionUser }>("/api/auth/login", {
+      method: "POST",
+      body: { username: username.value, password: password.value },
+    });
+    useState<SessionUser | null>("session-user", () => null).value =
+      session.user;
+    emit("login");
+  } catch {
+    error.value = t("ui.loginErrorShort");
+  } finally {
+    password.value = "";
+    loading.value = false;
+  }
 }
 </script>
-
-<style lang="scss"></style>

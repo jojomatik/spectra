@@ -6,58 +6,113 @@ on:
     types:
       - published
 
+permissions:
+  contents: read
+
 jobs:
   yarn_build:
     name: Build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - name: Cache node modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        env:
-          cache-name: cache-node-modules-v2
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('yarn.lock') }}
+          cache: yarn
       - name: Install dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
+        run: yarn install --frozen-lockfile --prefer-offline
+      - name: Check release notes
+        run: yarn test:release-notes
       - name: Build
         run: yarn build
+        env:
+          GIT_SHA: ${{ github.sha }}
+          GIT_REF: ${{ github.ref }}
+      - name: Check DB migrations are up to date
+        run: yarn db:check
       - name: Lint
         run: yarn lint
+      - name: Install Chromium
+        run: yarn playwright install --with-deps chromium
+      - name: Test capture package
+        run: yarn test:capture-package
+      - name: Test
+        env:
+          PGLITE_DATA_DIR: ":memory:"
+        run: yarn test:unit
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/lcov.info
+          use_oidc: true
+
+  push_to_registry:
+    name: Build and publish Docker image
+    needs: yarn_build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Docker meta
+        id: docker_meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: jojomatik/spectra
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
+            type=sha
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to Docker Hub
+        if: ${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_TOKEN != '' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+      - name: Build
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          push: ${{ secrets.DOCKER_USERNAME != '' && secrets.DOCKER_TOKEN != '' }}
+          load: true
+          tags: ${{ steps.docker_meta.outputs.tags }}
+          cache-from: type=gha,scope=spectra
+          cache-to: type=gha,scope=spectra,mode=max
+          build-args: |
+            git_sha=${{github.sha}}
+            git_ref=${{github.ref}}
+      - name: Smoke test Docker image
+        uses: ./.github/actions/smoke-test
+        with:
+          image: ${{ steps.build.outputs.imageid }}
 
   semantic-release:
     if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/beta' }}
     name: Create a semantic release
     runs-on: ubuntu-latest
-    needs:
-      - yarn_build
+    needs: [yarn_build, push_to_registry]
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           token: ${{ secrets.GH_TOKEN }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.15.0'
-      - name: Cache node modules
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: cache
-        env:
-          cache-name: cache-node-modules-v2
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('yarn.lock') }}
+          cache: yarn
       - name: Install dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: yarn install --frozen-lockfile
+        run: yarn install --frozen-lockfile --prefer-offline
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
@@ -66,15 +121,14 @@ jobs:
           GIT_COMMITTER_NAME: ${{ secrets.BUMP_GIT_NAME }}
           GIT_COMMITTER_EMAIL: ${{ secrets.BUMP_GIT_EMAIL }}
         run: yarn semantic-release
+
   sync_main_to_beta:
     if: ${{ github.ref == 'refs/heads/main' }}
-    name: Sync branch `main` to `beta` (fast-forward enabled)
+    name: Sync main to beta
     runs-on: ubuntu-latest
-    needs:
-      - semantic-release
+    needs: [semantic-release]
     steps:
-      - name: Keep `beta` up to date with `main` (fast-forward enabled)
-        uses: jojomatik/sync-branch@018da752bea04f9bd75647bc0728c734c578b1e2 # v2.0.6
+      - uses: jojomatik/sync-branch@018da752bea04f9bd75647bc0728c734c578b1e2 # v2.0.6
         with:
           git_committer_name: ${{ secrets.BUMP_GIT_NAME }}
           git_committer_email: ${{ secrets.BUMP_GIT_EMAIL }}

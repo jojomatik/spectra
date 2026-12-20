@@ -1,24 +1,36 @@
-/**
- * Returns the user id written into the localStorage `user-id`, if available.
- *
- * Otherwise, `null` is returned.
- */
-export function getAuthorizedUserID(): string | null {
-  return localStorage.getItem("user-id") ?? null;
+export interface SessionUser {
+  id: string;
+  username: string;
+  role: "admin" | "user";
 }
 
-/**
- * Sets the given {@link userId} as `user-id` in localStorage.
- *
- * @param userId
- */
-export function login(userId: string): void {
-  localStorage.setItem("user-id", userId);
+export interface Project {
+  id: string;
+  name: string;
+  createdAt: string;
 }
 
-/**
- * Removes the `user-id` from localStorage.
- */
-export function logout(): void {
-  localStorage.removeItem("user-id");
+export interface Build {
+  id: string;
+  projectId: string;
+  repository: string;
+  commit: string;
+  branch: string;
+  baseBranch: string;
+  defaultBranch: string;
+  pullRequest: string | number | null;
+  status: "changed" | "unchanged" | "approved" | "rejected";
+  changeStatus: "changed" | "unchanged";
+  createdAt: string;
+}
+
+export interface Screenshot {
+  id: string;
+  name: string;
+  status: "added" | "changed" | "unchanged" | "removed";
+  reviewStatus: "pending" | "approved" | "rejected";
+  diffPixels: number;
+  diffPercentage: number;
+  width: number;
+  height: number;
 }
