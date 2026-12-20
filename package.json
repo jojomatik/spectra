@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@jojomatik/spectra-capture": "file:./capture",
+    "@nuxt/test-utils": "4.5.0",
     "@types/pngjs": "6.0.5",
     "@vitejs/plugin-vue": "6.1.1",
     "@vitest/coverage-v8": "5.1.2",
@@ -35,6 +36,7 @@
     "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",
     "happy-dom": "21.0.4",
+    "typescript": "7.0.2",
     "vite": "8.4.3",
     "vitest": "5.1.2",
     "vue-tsc": "3.4.3"
