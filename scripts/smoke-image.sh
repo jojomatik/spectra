@@ -3,7 +3,7 @@ set -euo pipefail
 
 image="${1:?image name required}"
 name="spectra-smoke-${GITHUB_RUN_ID:-local}-$$"
-username="spectra-smoke-${GITHUB_RUN_ID:-local}"
+username="smoke-${GITHUB_RUN_ID:-local}"
 auth_pw=$(printf '%s-%s-%s' smoke "$RANDOM" "${GITHUB_RUN_ID:-local}-temporary")
 cleanup() {
   status=$?
